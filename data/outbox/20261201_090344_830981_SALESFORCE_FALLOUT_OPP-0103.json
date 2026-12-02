@@ -1,0 +1,16 @@
+{
+  "route": "SALESFORCE_FALLOUT",
+  "order_number": "OPP-0103",
+  "from_address": "dia-noreply@dia.local",
+  "to": [
+    "support.team1@example.com",
+    "support.team2@example.com",
+    "support.team3@example.com",
+    "support.team4@example.com"
+  ],
+  "bcc": [],
+  "subject": "Automation Fallout - No record found for OPP-0103 in  Service Now DIA Order List",
+  "html_body": "<p><span style=\"font-size: 16px\"><strong><h3><center>Automation Fallout Notification</center></h3><br>\n<br>\n</strong></span><span style=\"font-family: arial\"><strong>This is an auto generated e-mail!</strong></span><br>\n<br>\nAutomation failed due to Opportunity ID  OPP-0103not found in DIA Order List in Service Now. For any question reach out to the DIA Automation Team<br>\n<br>\nPlease make sure that the order is submitted in DIA Order Form in Service Now to avoid future notification failures.<br>\n<br>\n<p><strong>Original E-Mail Notification for reference</strong><br></p>\n<p><b>Subject:</b> Salesforce Opportunity Update</p>\n<p><b>Salesforce email details</b></p>\n<br>Salesforce opportunity update\nOPP-0103\nBilling Account Number\nBAN-013-7788\nProduct\nDedicated Internet Access\n<br>\n<br>\n<br>\n<strong><b>Automation Workflow Details</b><br>\n</strong><br>\niy0zhfk8<br>\n<br>\n</p>",
+  "created_at": "2026-12-01T09:03:44.830981",
+  "source_message_id": "iy0zhfk8"
+}

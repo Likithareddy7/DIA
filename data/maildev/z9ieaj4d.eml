@@ -1,0 +1,32 @@
+From: orderspecialist@lutest.com
+To: dia-inbox@dia.local
+Subject: IP Config - Brightspeed Order OPP-0402 (demo: case + position)
+Date: Tue, 01 Dec 2026 09:03:43 -0500
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============9181900121984751589=="
+
+--===============9181900121984751589==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+This message is HTML. Please view it in an HTML-capable client.
+
+--===============9181900121984751589==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html><html><head><meta name=3D"dia-sender" content=3D"orderspeciali=
+st@lutest.com"><meta name=3D"dia-subject" content=3D"IP Config - Brightspeed =
+Order OPP-0402 (demo: case + position)"></head><body><p>IP Config details bel=
+ow.</p><table><tr><td>Service Location</td><td>2 Harbor Blvd, Tampa, FL 33602=
+</td></tr><tr><td>Order Number</td><td>OPP-0402</td></tr><tr><td>Customer nam=
+e</td><td>Northwind Retail Group</td></tr><tr><td>Product</td><td>Dedicated I=
+nternet Access</td></tr><tr><td>Service ID</td><td>BSPD/SVC-0402</td></tr><tr=
+><td>IP Version</td><td>IPV4</td></tr><tr><td>WAN IPv4</td><td>198.51.100.2/3=
+0</td></tr><tr><td>Customer peer IPv4</td><td>198.51.100.6</td></tr><tr><td>L=
+umen (gateway) peer IPv4</td><td>198.51.100.7</td></tr><tr><td>LAN IPv4</td><=
+td>192.168.2.0/24</td></tr></table></body></html>
+
+--===============9181900121984751589==--
