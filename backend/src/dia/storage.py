@@ -479,6 +479,10 @@ class MailRepository:
                     SUM(status = 'PENDING' AND failure_reason IN ('MISSING_FIELD', 'INVALID_FORMAT')) AS pending_fix,
                     SUM(status = 'FAILED' AND failure_reason = 'ORDER_NOT_FOUND') AS fallouts_open,
                     SUM(status = 'FAILED' AND failure_reason != 'ORDER_NOT_FOUND') AS failed_open,
+                    -- Not sent, in two groups: waiting for a reviewer (pending or failed, not a fallout) and fallouts.
+                    SUM(status = 'PENDING' OR (status = 'FAILED' AND COALESCE(failure_reason, '') != 'ORDER_NOT_FOUND'))
+                        AS review_open,
+                    SUM(status IN ('PENDING', 'FAILED')) AS not_sent,
                     SUM(status IN ('NOT_MATCHED', 'CANCELLED')) AS skipped,
                     SUM(status = 'REJECTED') AS rejected,
                     SUM(status = 'CLOSED') AS closed

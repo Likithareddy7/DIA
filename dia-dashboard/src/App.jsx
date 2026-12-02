@@ -54,7 +54,7 @@ export default function App() {
   useEffect(loadCounts, [loadCounts, route]);
 
   useEffect(() => {
-    document.title = `${TITLES[route.page] || "DIA"} · DIA Automation`;
+    document.title = `${TITLES[route.page] || "DIA"} · DIA Customer Emails`;
   }, [route.page]);
 
   const changed = useCallback(() => {

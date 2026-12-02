@@ -239,6 +239,18 @@ def build_catalog() -> list[SampleMail]:
     ]
 
 
+def _address_columns(location: str) -> dict[str, str]:
+    """'100 Main St, Dallas, TX 75201' -> the order form's street, city, state and zip columns."""
+    street, city, region = (part.strip() for part in location.split(",", 2))
+    state, _, zip_code = region.partition(" ")
+    return {
+        "u_frm_l_street_address": street,
+        "u_frm_l_city": city,
+        "u_frm_l_state_or_province": state,
+        "u_frm_l_zip_or_postal_code": zip_code,
+    }
+
+
 def seed_mock_store(store: JsonStore, catalog: list[SampleMail]) -> None:
     """Create the ServiceNow orders and SharePoint rows that variants 1-3 depend on."""
     servicenow: list[dict[str, Any]] = []
@@ -261,6 +273,10 @@ def seed_mock_store(store: JsonStore, catalog: list[SampleMail]) -> None:
             "u_contactemail": f"customer.{sample.order.lower()}@example.com",
             "u_brspsalescontactemail": "sales.contact@example.com",
             "u_m_order_notes": "",
+            # Order-form site address and service ID: DIA fills a blank Service location / Service ID from these.
+            **_address_columns(sample.location),
+            "u_ln_serviceid": sample.service_id.removeprefix("BSPD/"),
+            "u_frm_o_customer_name": sample.customer,
         }
         if sample.family == "ip_config":
             # Pre-populated so IP Config mails match ServiceNow; a changed value fails the comparison.

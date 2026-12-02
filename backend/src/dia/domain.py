@@ -28,6 +28,10 @@ class FailureReason(str, Enum):
     LABEL_CHANGED = "LABEL_CHANGED"  # The AI scan found values under labels the rules do not know; a reviewer checks them.
     LAYOUT_CHANGED = "LAYOUT_CHANGED"  # Every column is there, but a label's case / name or the column order changed.
     AI_MISMATCH = "AI_MISMATCH"  # The AI scan read a different value than the label rules; a reviewer decides.
+    # A value was blank in the Lumen email and DIA filled it from the ServiceNow order; a reviewer only approves.
+    SYSTEM_FILLED = "SYSTEM_FILLED"
+    # Not sent (CANCELLED): a higher-level email (e.g. Connection Notice) was already sent for the order.
+    SUPERSEDED = "SUPERSEDED"
 
 
 class Route(str, Enum):

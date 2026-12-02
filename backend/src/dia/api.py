@@ -34,6 +34,9 @@ from dia.storage import MailRepository
 
 DAY_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 DASHBOARD_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+# Longest date range the dashboard filters accept (today, 7 and 30 days, or a custom range up to this).
+# The work queues (review queue, fallouts) list every open item whatever its date, so /api/mails has no limit.
+MAX_RANGE_DAYS = 90
 
 
 def _today() -> str:
@@ -45,12 +48,21 @@ def _month_ago() -> str:
 
 
 def _range(start_date: str | None, end_date: str | None) -> tuple[str, str]:
-    """Default range is the last 30 days (today included)."""
+    """Default range is the last 30 days (today included). A range may span at most MAX_RANGE_DAYS days."""
     if (start_date is None) != (end_date is None):
         raise HTTPException(status_code=422, detail="Both start_date and end_date are required")
     start, end = (start_date, end_date) if start_date and end_date else (_month_ago(), _today())
     if start > end:
         raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
+    try:
+        days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Not a calendar date: {exc}") from exc
+    if days > MAX_RANGE_DAYS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The date range can be at most {MAX_RANGE_DAYS} days; this one is {days} days",
+        )
     return start, end
 
 
@@ -110,6 +122,10 @@ def _mail_json(
         and record.failure_reason in (FailureReason.LABEL_CHANGED, FailureReason.AI_MISMATCH),
         "layout_changes": parsed.get("layout") or [],
         "ai_disagree": parsed.get("ai_disagree") or {},
+        # Blank in the Lumen email, filled from the ServiceNow order by DIA: the reviewer only approves.
+        "system_fields": parsed.get("system_fields") or [],
+        # Sent without a reviewer because the AI scan cleared a column label case / position change.
+        "ai_cleared": bool(parsed.get("ai_cleared_layout")) and record.status is MailStatus.SENT,
         "has_draft": bool(draft),
         "can_approve": record.status is MailStatus.PENDING and bool(draft),
         "servicenow_updated_at": (repository.last_event(record.message_id, SERVICENOW_UPDATED) or {}).get("at"),
@@ -134,7 +150,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "dia_mailbox": settings.maildev.dia_folder_address,
             "servicenow_mode": settings.integrations.servicenow_mode,
             "sharepoint_mode": settings.integrations.sharepoint_mode,
-            "review_required": True,
+            "review_required": not settings.review.auto_send,
+            "auto_send": settings.review.auto_send,
+            "ai_clears_layout": settings.review.ai_clears_layout,
+            "max_range_days": MAX_RANGE_DAYS,
             "categories": [route.value for route in Route if enabled is None or route in enabled],
             "statuses": [status.value for status in MailStatus],
         }
@@ -305,13 +324,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/pipeline/run")
     def run() -> dict[str, object]:
-        """Run now: deliver new Lumen emails waiting in data/mail_queue to the inbox, then fetch and process."""
+        """Run now: deliver new Lumen emails waiting in data/mail_queue to the inbox, then fetch and process.
+
+        Clean emails are sent at once (config review.auto_send); the others wait in the review queue."""
         settings.html_mail_dir.mkdir(parents=True, exist_ok=True)
         try:
             delivered = send_html_files(settings, settings.html_mail_dir)
         except OSError as exc:
             raise HTTPException(status_code=503, detail=f"Could not deliver queued emails to MailDev: {exc}") from exc
-        summary = run_pipeline(settings, require_approval=True)
+        summary = run_pipeline(settings)
         by_status = {status.value: summary.by_status.get(status.value, 0) for status in MailStatus}
         return {"delivered": len(delivered), "fetched": summary.read, "duplicates": summary.skipped_already_stored,
                 "ignored": summary.ignored_other_templates, "by_status": by_status}

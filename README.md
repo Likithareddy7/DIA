@@ -117,8 +117,8 @@ python -m dia serve
 | `python -m pytest` | Runs `tests\test_pipeline.py`. It runs all 28 samples through the real pipeline and checks each outcome, the rerun skip, and the routing cases. |
 | `python -m dia send-samples` | Sends the 28 sample mails through MailDev SMTP to `dia-inbox@dia.local`. Needs MailDev running. |
 | `python -m dia send-html` | Sends each top-level `.html` file in `data\mail_queue` to the MailDev DIA inbox. The filename (without `.html`) is the subject; successfully sent files move to `data\mail_queue\sent` to prevent sending them again. |
-| `python -m dia run --reset` | Clears the SQLite DB and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, and queues eligible outbound mail for dashboard review. |
-| `python -m dia run --reset --auto-send` | Runs the same processing without the review gate. The sample result is `SENT 21, FAILED 7`. |
+| `python -m dia run --reset` | Clears the SQLite DB and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, sends clean customer emails at once and queues the rest for dashboard review (see "Review gate and fixes"; `review.auto_send: false` in the config holds every email). |
+| `python -m dia run --reset --auto-send` | Sends every eligible email, whatever `review.auto_send` says (emails that need a person still wait). The sample result is `SENT 21, FAILED 7`. |
 | `python -m dia serve` | Starts the REST API on `http://127.0.0.1:8000` (docs at `/docs`). The dashboard reads from it. |
 
 Other commands:
@@ -140,13 +140,13 @@ npm install
 npm run dev
 ```
 
-The dashboard runs on http://localhost:5173. Vite proxies `/api` to the backend on port 8000, so start `python -m dia serve` first. It opens on the **last 30 days**; the date range (Today, Last 7 days, Last 30 days, Custom) drives the totals, panels and email table.
+The dashboard (**DIA Customer Emails**) runs on http://localhost:5173. Vite proxies `/api` to the backend on port 8000, so start `python -m dia serve` first. It opens on the **last 30 days**; the date range (Today, Last 7 days, Last 30 days, Custom) drives the totals, panels and email table. A custom range can span at most **90 days**; a longer one shows an error and is not applied (the API refuses it too). The Review queue and Fallouts pages are not limited: they list every open item whatever its date.
 
 Code layout (`dia-dashboard\src`): `pages\` holds the screens, `components\` the shared pieces ported from the AegisQA frontend (Sidebar, StatusBadge, ConfirmModal, ToastProvider, Skeleton, EmptyState, Stepper), `lib\format.js` all labels and status wording, `api.js` the backend calls. Colours are CSS variables at the top of `index.css` (Brightspeed yellow sidebar, yellow buttons, orange accents; set `--sidebar-bg` to switch the sidebar to orange). The sidebar shows the Brightspeed logo (`public\brightspeed-logo.png`) on a white panel, and the browser tab uses its mark (`public\brightspeed-mark.png`).
 
 | Page | What it shows |
 |---|---|
-| **Dashboard** | System status, 5 totals, why emails needed attention, counts by template, and the email table (search, status, template filters, 25 rows per page, CSV export). **Run now** delivers any new Lumen emails waiting in `data\mail_queue` to the inbox, then fetches and processes every new mail (see below). |
+| **Dashboard** | System status, 6 totals (Received, Sent to customer, **Not sent** split into pending review and fallout, Pending review, Fallouts, Skipped), why emails needed attention, counts by template (click a number: one email opens directly, several filter the email table to exactly those emails), and the email table (search, status, template filters, 25 rows per page, CSV export). **Run now** delivers any new Lumen emails waiting in `data\mail_queue` to the inbox, then fetches and processes every new mail (see below). |
 | **Review queue** | Every open item whatever its date: emails ready to approve, emails waiting for a value to be fixed, mismatches and other failures. |
 | **Fallouts** | Open "order not found in ServiceNow" emails. |
 | **Sent emails** | Finished workflows in the date range. |
@@ -162,7 +162,7 @@ Code layout (`dia-dashboard\src`): `pages\` holds the screens, `components\` the
 
 1. Put Lumen emails as `.html` files in `data\mail_queue` (same format as `python -m dia send-html`; `<meta name="dia-sender">` and `<meta name="dia-subject">` set the headers).
 2. Click **Run now**. DIA sends those files to the MailDev inbox (as if Lumen sent them; each file moves to `data\mail_queue\sent`), then reads every new mail and runs the workflow.
-3. Fallout alerts go out at once; customer emails wait in the Review queue. With `maildev.send_outbound: true` (the default in `config\dia_config.yaml`), every email DIA sends also shows in MailDev at http://localhost:1080. MailDev keeps them locally; nothing reaches a real mailbox, and all configured recipients are dummy `@example.com` addresses.
+3. Fallout alerts go out at once, and so do clean customer emails; the customer emails that need a person wait in the Review queue (see "Review gate and fixes"). With `maildev.send_outbound: true` (the default in `config\dia_config.yaml`), every email DIA sends also shows in MailDev at http://localhost:1080. MailDev keeps them locally; nothing reaches a real mailbox, and all configured recipients are dummy `@example.com` addresses.
 
 ### Checking the ServiceNow update
 
@@ -174,8 +174,13 @@ When a customer email is sent, DIA writes the order notes (`u_m_order_notes`, co
 
 ### Review gate and fixes
 
-- **Customer emails wait for approval.** `python -m dia run` and **Run now** hold each customer email as `PENDING`. Approve & send asks for confirmation, sends, updates ServiceNow and sets the SharePoint flag. `--auto-send` restores the old no-review behaviour.
-- **Missing or malformed values go to review, not to FAILED.** A missing required column, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason. The reviewer enters the value (from the order form or Lumen) and saves; DIA rebuilds the email, which then still needs approval. Nothing is guessed.
+Settings: the `review` section of `config\dia_config.yaml`.
+
+- **Clean customer emails go out without a person** (`review.auto_send: true`, the default). When every value was read from the Lumen email, the order is in ServiceNow, the compared values match and the email was not sent before, `python -m dia run` and **Run now** send it, update ServiceNow and set the SharePoint flag at once. Everything else waits as `PENDING`; Approve & send asks for confirmation, then does the same. `review.auto_send: false` holds every customer email for approval.
+- **Label case / position changes cleared by the AI** (`review.ai_clears_layout: true`). If the only difference from the expected layout is a label's case (`Order Number` for `Order number`) or the column order, and the AI scan read every column with the same value as the label rules (nothing missing, nothing only the AI found), the email is sent without a reviewer. The audit log and the email's history get a "Done by AI · sent without a reviewer" entry (`AI_CLEARED`) naming the model and the layout change, and the Sent list says "label change cleared by AI". A renamed label, an AI/rule disagreement, or the AI being off or failing still waits for a person.
+- **Blank values are filled by the system from ServiceNow.** When a value is blank or missing in the Lumen email and the ServiceNow order form has it, DIA fills it (not the AI, not the reviewer) and the email waits only for approval (`SYSTEM_FILLED`, "Filled from ServiceNow · approve only"; the field is marked "Filled by system" and cannot be edited). Sources: Service location = `u_frm_l_street_address`, `u_frm_l_city`, `u_frm_l_state_or_province` `u_frm_l_zip_or_postal_code` (as the flow builds `GET_SITE_ADDRESS`); Service ID = `u_ln_serviceid`; Customer name = `u_frm_o_customer_name` (else `u_m_customer_name`). Code: `backend\src\dia\processing\system_fill.py`.
+- **Missing or malformed values that only Lumen knows go to review, not to FAILED.** A missing IP value or date, a value the order form does not have either, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason. The reviewer enters the value (from the order form or Lumen) and saves; DIA rebuilds the email, which then still needs approval. Nothing is guessed.
+- **Higher-level emails make lower-level ones unnecessary.** Levels per order (`review.email_levels`): 1 Order Confirmation; 2 Customer Commit Date, IP Config, FOC, Technician Dispatch; 3 Connection Notice. If a higher-level email was already sent for the order (its SharePoint flag is set), a lower-level email is not sent: status Skipped, reason `SUPERSEDED` ("Connection Notice already sent for this order, so the IP Config email is not needed"). Emails of the same level are all sent. The check runs again at Approve & send, so an email waiting in the queue is not sent once a higher-level one went out.
 - **Fallout alerts go out at once.** When the order is not in ServiceNow, the internal fallout alert is sent immediately (it does not wait for approval) and the email is `FAILED` / `ORDER_NOT_FOUND`. After the order form is fixed, **Retry** runs the workflow again from the ServiceNow lookup and stops at approval. A retry never sends the alert a second time.
 - **Retry** is also allowed for mismatches. It stays blocked for `STORE_ERROR` and `SEND_ERROR`, which may have partly completed; close those with a note instead.
 - **SharePoint row:** every customer template now finds or creates the order's tracking row (before, only IP Config created it, so other templates failed on a new order).
@@ -198,15 +203,18 @@ Each email is then checked against the expected Lumen layout for its template
 
 | Lumen email | Status |
 |---|---|
-| Every column, expected labels and order | Pending review · Email ready (or sent with `--auto-send`) |
-| A label in a different case (`Order Number` for `Order number`) or a known alternative (`Address ID`) | Pending review · Column label change: Case sensitive / Renamed |
-| Columns in a different order | Pending review · Column label change: Position |
-| A column the template needs is missing (e.g. Service location in IP Config) | Pending review · Missing column: Service location |
+| Every column, expected labels and order | Sent (clean email, `review.auto_send: true`); otherwise Pending review · Email ready |
+| A label in a different case (`Order Number` for `Order number`) | Sent and logged as done by AI when the AI scan read every value the same way; otherwise Pending review · Column label change: Case sensitive |
+| Columns in a different order | Same as above · Column label change: Position |
+| A known alternative label (`Address ID`) | Pending review · Column label change: Renamed |
+| A column the template needs is blank or missing and the ServiceNow order has it (e.g. Service location) | Pending review · Filled from ServiceNow · approve only |
+| A column only Lumen knows is missing (e.g. LAN IPv4), or ServiceNow does not have it either | Pending review · Missing column: … |
 | Value found only by the AI | Pending review · Label changed (found by AI) |
 | AI and rules read different values | Pending review · AI read a different value |
 
-Values are still read wherever they are; these statuses only make sure a person checks the email before it is
-sent. They apply even with `--auto-send`. A missing value is entered in the review window, which rebuilds the email.
+Values are still read wherever they are; the Pending review statuses make sure a person checks the email before it is
+sent, and they apply even with `--auto-send`. A missing value that the system could not fill is entered in the review
+window, which rebuilds the email.
 Code: `backend\src\dia\processing\ai_extract.py`, `layout.py`, `pipeline.py`.
 
 **Set up (Claude, the default in `config\dia_config.yaml`):**
@@ -250,7 +258,7 @@ The flow appends a literal " PM" to every date. DIA stores the real date-time an
 - Variants 1 to 3 are seeded in the mock ServiceNow store.
 - Variant 4 is not seeded and follows the fallout path (`ORDER_NOT_FOUND`).
 
-With `--auto-send`, the expected result after `run --reset` is `SENT 21`, `FAILED 7`. With review enabled, customer-bound sends wait for approval in the dashboard.
+With `--auto-send` (or the default `review.auto_send: true`), the expected result after `run --reset` is `SENT 21`, `FAILED 7`. With `review.auto_send: false`, customer-bound sends wait for approval in the dashboard.
 
 ## Disabled scripts
 

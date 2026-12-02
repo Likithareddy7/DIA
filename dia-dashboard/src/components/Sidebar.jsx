@@ -31,7 +31,7 @@ export function Sidebar({ active, counts }) {
         <div className="sidebar-logo-plate">
           <img className="sidebar-logo" src="/brightspeed-logo.png" alt="Brightspeed" />
         </div>
-        <div className="sidebar-brand-tagline">DIA · EMAIL AUTOMATION</div>
+        <div className="sidebar-brand-tagline">DIA · CUSTOMER EMAILS</div>
       </div>
       <nav className="sidebar-nav" aria-label="Main">
         {GROUPS.map((group) => (

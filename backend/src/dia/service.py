@@ -76,12 +76,16 @@ def run_pipeline(
     *,
     reset: bool = False,
     also_smtp: bool = False,
-    require_approval: bool = True,
+    require_approval: bool | None = None,
 ) -> RunSummary:
-    """Read and process new mails, holding outbound customer emails for review by default.
+    """Read and process new mails.
 
+    require_approval: None (default) follows the config (review.auto_send): clean customer emails go out at once
+    and only the ones that need a person wait on the dashboard. True holds every customer email; False sends.
     reset: clear DIA's database and, in mock mode, reseed the sample ServiceNow orders and SharePoint rows.
     """
+    if require_approval is None:
+        require_approval = not settings.review.auto_send
     repository = MailRepository(settings.database_path)
     store = JsonStore(settings.mock_store_path)
     servicenow = _servicenow(settings, store)
@@ -100,7 +104,8 @@ def run_pipeline(
     started = datetime.now()
     try:
         summary = Pipeline(MailDevSource(settings.maildev), workflow, repository, ai=build_finder(settings),
-                           enabled_routes=enabled_routes(settings)).run()
+                           enabled_routes=enabled_routes(settings),
+                           ai_clears_layout=settings.review.ai_clears_layout).run()
     except Exception as exc:
         repository.record_run(started, datetime.now(), 0, 0, str(exc) or type(exc).__name__)
         raise

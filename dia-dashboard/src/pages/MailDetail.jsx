@@ -83,7 +83,8 @@ function ReviewView({ mail, refresh }) {
       await api.approve(mail.message_id);
       const result = await api.send(mail.message_id);
       if (result.status === "SENT") return `${TEMPLATE_LABELS[mail.category] || "Email"} sent for order ${mail.order_number}`;
-      if (result.status === "CANCELLED") return "Not sent: this email was already sent for the order";
+      if (result.status === "CANCELLED")
+        return result.failure_reason === "SUPERSEDED" ? `Not sent: ${result.failure_detail}` : "Not sent: this email was already sent for the order";
       throw new Error(`Not sent: ${result.failure_detail || result.status}`);
     });
 
@@ -114,6 +115,23 @@ function ReviewView({ mail, refresh }) {
       {pending && mail.layout_changes?.length > 0 && (
         <div className="callout info">
           The Lumen email has every column, but not in the expected layout. Check the values below before approving:
+          <ul>
+            {mail.layout_changes.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {pending && mail.system_fields?.length > 0 && (
+        <p className="callout info">
+          Blank in the Lumen email, so DIA filled {mail.system_fields.map(fieldLabel).join(", ")} from the ServiceNow order form
+          (marked “Filled by system”). Nothing to type: check the preview and approve.
+        </p>
+      )}
+      {mail.ai_cleared && (
+        <div className="callout info">
+          <SparkIcon size={14} /> Sent without a reviewer. The column labels changed, and the AI scan read every value the same way
+          as DIA’s label rules, so no person was needed. The audit log records this as done by AI.
           <ul>
             {mail.layout_changes.map((issue) => (
               <li key={issue}>{issue}</li>
@@ -234,6 +252,7 @@ function TemplateData({ mail, refresh }) {
   const toFix = new Set([...(parsed.missing || []), ...(parsed.invalid || [])]);
   const aiFields = new Set(parsed.ai_fields || []);
   const aiDisagree = parsed.ai_disagree || {};
+  const systemFields = new Set(parsed.system_fields || []);
   const [values, setValues] = useState({});
   const [errors, setErrors] = useState({});
   const [editing, setEditing] = useState(new Set()); // AI values the reviewer chose to correct
@@ -288,6 +307,7 @@ function TemplateData({ mail, refresh }) {
     if (aiFields.has(name)) return <StatusBadge tone="info"><SparkIcon size={12} /> Found by AI · check</StatusBadge>;
     if (name in aiDisagree) return <StatusBadge tone="pend"><SparkIcon size={12} /> AI read “{aiDisagree[name]}”</StatusBadge>;
     if (parsed.sources?.[name] === "Entered by reviewer") return <StatusBadge tone="info">Entered by reviewer</StatusBadge>;
+    if (systemFields.has(name)) return <StatusBadge tone="info">Filled by system · approve</StatusBadge>;
     return <StatusBadge tone="sent">Filled</StatusBadge>;
   }
 
@@ -295,6 +315,7 @@ function TemplateData({ mail, refresh }) {
     const label = parsed.sources?.[name];
     if (!label) return "Not in the email";
     if (label === "Entered by reviewer") return "—";
+    if (systemFields.has(name)) return "Blank in the email · ServiceNow order form";
     if (aiFields.has(name)) return label === "(label not given)" ? "AI · label not given" : `“${label}” · AI`;
     return `“${label}”`;
   }

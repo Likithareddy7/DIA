@@ -4,8 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import { EmptyState, SkeletonBlock, StatusBadge } from "./common.jsx";
 import { describeMail, formatDateTime, rowAction, TEMPLATE_LABELS, TEMPLATE_ORDER } from "../lib/format.js";
 
+// "open" matches what the dashboard's By template box counts as "Open now".
+const OPEN_STATUSES = new Set(["PENDING", "FAILED", "SENDING"]);
 const STATUS_FILTERS = [
   { id: "", label: "All statuses" },
+  { id: "open", label: "Open now (needs action)" },
   { id: "Pending review", label: "Pending review" },
   { id: "Fallout", label: "Fallout" },
   { id: "Mismatch", label: "Mismatch" },
@@ -27,17 +30,25 @@ export function toCsv(mails) {
 
 const PAGE_SIZE = 25;
 
-export function MailTable({ mails, loading, title = "Emails", emptyText = "No emails in this date range.", showFilters = true, footer, showServiceNow = false }) {
+/** `preset` ({ template, status }, a new object per click) sets the filters from outside, e.g. the By template box. */
+export function MailTable({ mails, loading, title = "Emails", emptyText = "No emails in this date range.", showFilters = true, footer, showServiceNow = false, id, preset }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [template, setTemplate] = useState("");
   const [page, setPage] = useState(0);
 
+  useEffect(() => {
+    if (!preset) return;
+    setSearch("");
+    setStatus(preset.status || "");
+    setTemplate(preset.template || "");
+  }, [preset]);
+
   const rows = useMemo(() => {
     const term = search.trim().toLowerCase();
     return (mails || [])
       .map((mail) => ({ mail, d: describeMail(mail) }))
-      .filter(({ mail, d }) => !status || d.label === status)
+      .filter(({ mail, d }) => !status || (status === "open" ? OPEN_STATUSES.has(mail.status) : d.label === status))
       .filter(({ mail }) => !template || mail.category === template)
       .filter(({ mail }) =>
         !term || [mail.order_number, mail.subject, mail.sender, mail.failure_detail].some((v) => (v || "").toLowerCase().includes(term)),
@@ -52,7 +63,7 @@ export function MailTable({ mails, loading, title = "Emails", emptyText = "No em
   const to = current * PAGE_SIZE + visible.length;
 
   return (
-    <section className="card table-card" aria-label={title}>
+    <section className="card table-card" aria-label={title} id={id}>
       <div className="table-toolbar">
         <h2 className="section-title">{title}</h2>
         {showFilters && (

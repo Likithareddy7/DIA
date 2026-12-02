@@ -34,6 +34,39 @@ FLAGS: dict[Route, tuple[str, str]] = {
     Route.CONNECTION_NOTICE: ("ConnNoticeEmail", "ConnNoticeEmailSentOn"),
 }
 
+# Email levels per order, from the milestones in the templates: order received (1), design, build & test (2),
+# order activated (3). Once a higher-level email was sent for an order, a lower-level one is not needed.
+# Overridden by the config (review.email_levels).
+DEFAULT_EMAIL_LEVELS: dict[Route, int] = {
+    Route.ORDER_CONFIRMATION: 1,
+    Route.CUSTOMER_COMMIT_DATE: 2,
+    Route.IP_CONFIG: 2,
+    Route.FOC: 2,
+    Route.TECHNICAL_DISPATCH: 2,
+    Route.CONNECTION_NOTICE: 3,
+}
+
+EMAIL_NAMES: dict[Route, str] = {
+    Route.ORDER_CONFIRMATION: "Order Confirmation",
+    Route.CUSTOMER_COMMIT_DATE: "Customer Commit Date",
+    Route.IP_CONFIG: "IP Config",
+    Route.FOC: "FOC",
+    Route.TECHNICAL_DISPATCH: "Technician Dispatch",
+    Route.CONNECTION_NOTICE: "Connection Notice",
+}
+
+
+def email_levels(settings: Settings) -> dict[Route, int]:
+    """Route -> level from the config, or the defaults. Unknown or non-customer templates are an error."""
+    configured = settings.review.email_levels
+    if not configured:
+        return dict(DEFAULT_EMAIL_LEVELS)
+    unknown = [name for name, _ in configured if name not in Route.__members__ or Route[name] not in FLAGS]
+    if unknown:
+        raise ValueError(f"Unknown customer email in review.email_levels: {', '.join(unknown)}")
+    return {Route[name]: level for name, level in configured}
+
+
 SUBJECTS: dict[Route, str] = {
     Route.ORDER_CONFIRMATION: "Brightspeed Order {order} - Confirmation",
     Route.CUSTOMER_COMMIT_DATE: "Brightspeed Order {order} - Commit Date ",
@@ -111,8 +144,13 @@ class Workflow:
         self._delivery = delivery
         self._clock = clock
         self._require_approval = require_approval
+        self._levels = email_levels(settings)
         # ServiceNow updates made since the last take_snow_updates(), so callers can log them per mail.
         self._snow_updates: list[dict[str, Any]] = []
+
+    def find_order(self, order_number: str) -> dict[str, Any] | None:
+        """The ServiceNow order for an order number (None when there is none). Pass it to handle(order=...)."""
+        return self._snow.find_order(order_number)
 
     def take_snow_updates(self) -> list[dict[str, Any]]:
         """Return the ServiceNow updates made since the last call (when, which record, which fields, the note)."""
@@ -128,12 +166,15 @@ class Workflow:
         approved_draft: OutboundMail | None = None,
         notify_fallout: bool = True,
         hold_for_review: bool = False,
+        order: dict[str, Any] | None = None,
     ) -> Outcome:
         """notify_fallout=False (used by a dashboard retry) records ORDER_NOT_FOUND without alerting again.
-        hold_for_review=True stops before sending even when approval is not required (used for AI values)."""
+        hold_for_review=True stops before sending even when approval is not required (used for AI values).
+        order: the ServiceNow order when the caller already looked it up (find_order); otherwise it is looked up."""
         if parsed.route is Route.SALESFORCE_FALLOUT:
             return self._salesforce(raw, parsed, approved, approved_draft, notify_fallout)
-        order = self._snow.find_order(parsed.order_number)
+        if order is None:
+            order = self._snow.find_order(parsed.order_number)
         if order is None:
             return self._fallout(raw, parsed.order_number, notify_fallout)
         if parsed.route is Route.CUSTOMER_DELAY:
@@ -257,6 +298,13 @@ class Workflow:
         row = self._sp.find_row(order_number) or self._sp.create_row(order_number)
         if _is_set(row.get(flag)):
             return Outcome(MailStatus.CANCELLED)
+        higher = self._superseded_by(route, row)
+        if higher is not None:
+            return Outcome(
+                MailStatus.CANCELLED,
+                FailureReason.SUPERSEDED,
+                f"{EMAIL_NAMES[higher]} already sent for this order, so the {EMAIL_NAMES[route]} email is not needed",
+            )
 
         checks = compare_with_order(route, parsed.fields, order)
         if not_matching(checks):
@@ -302,6 +350,17 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"Mail sent but SharePoint flag not set: {exc}")
         return Outcome(MailStatus.SENT, checks=tuple(checks))
+
+    def _superseded_by(self, route: Route, row: dict[str, Any]) -> Route | None:
+        """The highest-level email already sent for the order that is above this route's level, or None."""
+        level = self._levels.get(route)
+        if level is None:
+            return None
+        sent = [
+            other for other, other_level in self._levels.items()
+            if other_level > level and _is_set(row.get(FLAGS[other][0]))
+        ]
+        return max(sent, key=lambda other: self._levels[other]) if sent else None
 
     def _context(self, route: Route, parsed: ParsedMail, raw: RawMail, order: dict[str, Any]) -> dict[str, str]:
         f = parsed.fields

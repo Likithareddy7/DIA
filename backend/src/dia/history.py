@@ -19,6 +19,8 @@ def outcome_event(record: MailRecord) -> tuple[str, str | None, str | None]:
     if status is MailStatus.NOT_MATCHED:
         return "SKIPPED", "NOT_DIA", "Did not match a DIA sender and subject rule"
     if status is MailStatus.CANCELLED:
+        if record.failure_reason is FailureReason.SUPERSEDED:
+            return "SKIPPED", reason, record.failure_detail
         return "SKIPPED", "ALREADY_SENT", "Already sent for this order (SharePoint flag is set)"
     if status is MailStatus.PENDING:
         if reason:
@@ -33,6 +35,18 @@ def outcome_event(record: MailRecord) -> tuple[str, str | None, str | None]:
 
 
 SERVICENOW_UPDATED = "SERVICENOW_UPDATED"
+# Audit trail for work the AI did instead of a person: a column label change it cleared, so no reviewer was needed.
+AI_CLEARED = "AI_CLEARED"
+
+
+def record_ai_cleared(
+    repository: MailRepository, message_id: str, at: datetime, layout: list[str], model: str | None,
+    order_number: str | None = None,
+) -> None:
+    by = f"AI scan ({model})" if model else "AI scan"
+    detail = (f"Done by AI, no reviewer: {by} read every value the same way despite the column label change "
+              f"({'; '.join(layout)}), so the email was sent automatically")
+    repository.add_event(message_id, at, AI_CLEARED, "LAYOUT_CHANGED", detail, order_number)
 
 
 def record_snow_updates(

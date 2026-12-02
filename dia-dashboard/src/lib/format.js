@@ -50,6 +50,7 @@ export const REASON_LABELS = {
   FIELD_MISMATCH: { label: "Value differs from ServiceNow", hint: "The email and the order form disagree", tone: "mis" },
   SEND_ERROR: { label: "Email could not be sent", hint: "Delivery failed; check the mail connection", tone: "fall" },
   STORE_ERROR: { label: "ServiceNow or SharePoint update failed", hint: "The system was unreachable or rejected the update", tone: "fall" },
+  SYSTEM_FILLED: { label: "Blank value filled from ServiceNow", hint: "DIA took the value from the order form; a reviewer only approves", tone: "pend" },
 };
 
 const fieldsFromDetail = (detail) =>
@@ -70,6 +71,7 @@ export function describeMail(mail) {
   const reason = mail.failure_reason;
   switch (mail.status) {
     case "SENT":
+      if (mail.ai_cleared) return { label: "Sent", tone: "sent", reason: "Sent automatically · label change cleared by AI (see audit log)" };
       return { label: "Sent", tone: "sent", reason: "Workflow finished · systems updated" };
     case "SENDING":
       return { label: "Sending", tone: "pend", reason: "Being delivered" };
@@ -81,6 +83,8 @@ export function describeMail(mail) {
       if (reason === "AI_MISMATCH")
         return { label: "Pending review", tone: "pend", reason: `AI read a different value: ${fieldsFromDetail((mail.failure_detail || "").replace(/^.*?:\s*/, ""))}` };
       if (reason === "LAYOUT_CHANGED") return { label: "Pending review", tone: "pend", reason: `Column label change: ${layoutKinds(mail.failure_detail)}` };
+      if (reason === "SYSTEM_FILLED")
+        return { label: "Pending review", tone: "pend", reason: `Filled from ServiceNow: ${fieldsFromDetail((mail.failure_detail || "").replace(/^.*?:\s*/, ""))} · approve only` };
       return { label: "Pending review", tone: "pend", reason: "Email ready · waiting for approval" };
     case "FAILED":
       if (reason === "ORDER_NOT_FOUND") return { label: "Fallout", tone: "fall", reason: "Order not found in ServiceNow · support alerted" };
@@ -88,9 +92,10 @@ export function describeMail(mail) {
         return { label: "Mismatch", tone: "mis", reason: humanize(mail.failure_detail) || "Email and ServiceNow disagree" };
       return { label: "Failed", tone: "fall", reason: humanize(mail.failure_detail) || REASON_LABELS[reason]?.label || "Failed" };
     case "CANCELLED":
+      if (reason === "SUPERSEDED") return { label: "Skipped", tone: "skip", reason: mail.failure_detail || "A higher-level email was already sent" };
       return { label: "Skipped", tone: "skip", reason: "Already sent for this order" };
     case "NOT_MATCHED":
-      return { label: "Skipped", tone: "skip", reason: "Not a DIA email (sender / subject)" };
+      return { label: "Skipped", tone: "skip", reason: "Not a DIA customer email (sender / subject)" };
     case "REJECTED":
       return { label: "Rejected", tone: "skip", reason: "Rejected by a reviewer" };
     case "CLOSED":
@@ -124,6 +129,7 @@ export const EVENT_LABELS = {
   NOTE: "Note",
   AI_SCAN: "AI scan",
   SERVICENOW_UPDATED: "ServiceNow order updated",
+  AI_CLEARED: "Done by AI · sent without a reviewer",
   CLOSED: "Closed as handled manually",
 };
 
@@ -149,6 +155,18 @@ export const RANGE_PRESETS = [
   { id: "30d", label: "Last 30 days", days: 30 },
   { id: "custom", label: "Custom range…" },
 ];
+
+/** A custom date range may span at most this many days (the backend checks the same limit). */
+export const MAX_RANGE_DAYS = 90;
+
+/** Days from start to end, both included ("2026-01-01", "2026-01-01" -> 1). */
+export function rangeDays(start, end) {
+  const toUtc = (day) => {
+    const [y, m, d] = day.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toUtc(end) - toUtc(start)) / 86400000) + 1;
+}
 
 export function presetRange(id) {
   const preset = RANGE_PRESETS.find((p) => p.id === id);

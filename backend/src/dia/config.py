@@ -50,6 +50,21 @@ class AiSettings:
 
 
 @dataclass(frozen=True)
+class ReviewSettings:
+    """Which customer emails go out without a reviewer (config section `review`)."""
+
+    # A clean email (every value read from the Lumen email, order found in ServiceNow, values match, not already
+    # sent) is sent at once. false = every customer email waits for approval on the dashboard.
+    auto_send: bool = True
+    # A column label case / position change that the AI scan confirmed (it read the same values, nothing is
+    # missing) is sent without a reviewer and logged as done by AI. false = such emails wait for approval.
+    ai_clears_layout: bool = True
+    # (route name, level) pairs. Once a higher-level email went out for an order, lower-level emails are not sent.
+    # Empty = the default levels in workflow.DEFAULT_EMAIL_LEVELS.
+    email_levels: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class Settings:
     database_path: Path
     outbox_dir: Path
@@ -66,6 +81,7 @@ class Settings:
     ai: AiSettings = AiSettings()
     # Templates (route names, e.g. "IP_CONFIG") DIA processes. Empty = all. Other Lumen emails are ignored.
     enabled_templates: tuple[str, ...] = ()
+    review: ReviewSettings = ReviewSettings()
 
 
 def _resolve(path_value: str) -> Path:
@@ -79,6 +95,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
     notifications = raw["notifications"]
     integrations = raw["integrations"]
     ai = raw.get("ai") or {}
+    review = raw.get("review") or {}
     return Settings(
         database_path=_resolve(app["database_path"]),
         outbox_dir=_resolve(app["outbox_dir"]),
@@ -113,6 +130,13 @@ def _parse(raw: dict[str, Any]) -> Settings:
             max_email_chars=int(ai.get("max_email_chars", 6000)),
         ),
         enabled_templates=tuple(str(name).strip().upper() for name in (raw.get("enabled_templates") or ())),
+        review=ReviewSettings(
+            auto_send=bool(review.get("auto_send", True)),
+            ai_clears_layout=bool(review.get("ai_clears_layout", True)),
+            email_levels=tuple(
+                (str(name).strip().upper(), int(level)) for name, level in (review.get("email_levels") or {}).items()
+            ),
+        ),
     )
 
 

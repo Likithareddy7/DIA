@@ -20,7 +20,7 @@ from dia.pipeline import Pipeline
 from dia.processing.routing import classify
 from dia.processing.parse import parse
 from dia.samples import build_catalog, seed_mock_store
-from dia.service import run_pipeline, send_review
+from dia.service import edit_fields, run_pipeline, send_review
 from dia.storage import MailRepository
 from dia.workflow import Workflow
 
@@ -497,9 +497,30 @@ def test_moved_column_is_held_as_layout_change(pipeline_parts):
     assert record.failure_detail.startswith("Column label change: Position: Service location, Order number")
 
 
-def test_missing_template_column_is_held_even_when_not_required(pipeline_parts):
+def test_blank_service_location_is_filled_by_the_system_and_only_waits_for_approval(pipeline_parts):
     catalog, workflow, repository, _ = pipeline_parts
     sample = _ip_config_sample(catalog)
+    rows = [(label, "" if label == "Service location" else value) for label, value in _ip_rows(sample).items()]
+    raw = _ip_mail(sample, rows, "blank-location")
+    Pipeline(StubSource([raw]), workflow, repository).run()
+    record = repository.get_mail("blank-location")
+    # Filled from the ServiceNow order (street, city, state zip), not by the AI or a reviewer: approve only.
+    assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.SYSTEM_FILLED
+    assert record.failure_detail == "Blank in the email, filled from ServiceNow: service_location"
+    payload, _ = repository.get_review("blank-location")
+    parsed = payload["parsed"]
+    assert parsed["missing"] == [] and parsed["system_fields"] == ["service_location"]
+    assert parsed["fields"]["service_location"] == sample.location
+    assert parsed["sources"]["service_location"] == "ServiceNow order (filled by system)"
+    assert sample.location in payload["draft"]["html_body"]
+    with pytest.raises(ValueError):  # nothing for a reviewer to type: the value came from the system
+        edit_fields(_settings_of(pipeline_parts), repository, "blank-location", {"service_location": "typed by hand"})
+
+
+def test_missing_column_waits_for_a_fix_when_servicenow_has_no_value_either(pipeline_parts, store):
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    _set_servicenow_value(store, sample.order, "u_frm_l_street_address", "")
     rows = [(label, value) for label, value in _ip_rows(sample).items() if label != "Service location"]
     raw = _ip_mail(sample, rows, "no-location")
     Pipeline(StubSource([raw]), workflow, repository).run()
@@ -508,7 +529,23 @@ def test_missing_template_column_is_held_even_when_not_required(pipeline_parts):
     assert record.failure_detail == "missing service_location"
     payload, _ = repository.get_review("no-location")
     assert payload["parsed"]["missing"] == ["service_location"]
+    assert payload["parsed"]["system_fields"] == []
     assert payload["parsed"]["fields"]["service_id"] and payload["parsed"]["order_number"]
+
+
+def test_values_only_lumen_knows_are_never_filled_from_servicenow(pipeline_parts):
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    rows = [(label, value) for label, value in _ip_rows(sample).items() if label != "LAN IPv4"]
+    raw = _ip_mail(sample, rows, "no-lan")
+    Pipeline(StubSource([raw]), workflow, repository).run()
+    record = repository.get_mail("no-lan")
+    assert record.failure_reason is FailureReason.MISSING_FIELD
+    assert record.failure_detail == "missing customer_lan_ip"
+
+
+def _settings_of(pipeline_parts):
+    return pipeline_parts[3]
 
 
 def test_dashboard_retry_revalidates_without_sending(pipeline_parts, store):

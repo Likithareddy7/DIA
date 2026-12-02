@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { formatDay, presetRange, RANGE_PRESETS } from "../lib/format.js";
+import { formatDay, MAX_RANGE_DAYS, presetRange, RANGE_PRESETS, rangeDays } from "../lib/format.js";
 
-/** Preset selector (default: last 30 days) with optional custom from/to dates. */
+/** Preset selector (default: last 30 days) with optional custom from/to dates (at most MAX_RANGE_DAYS days). */
 export function DateRangePicker({ range, onChange }) {
   const [draft, setDraft] = useState({ start: range.start, end: range.end });
   const [error, setError] = useState("");
@@ -19,6 +19,8 @@ export function DateRangePicker({ range, onChange }) {
   function applyCustom() {
     if (!draft.start || !draft.end) return setError("Choose both dates");
     if (draft.start > draft.end) return setError("The start date must be on or before the end date");
+    const days = rangeDays(draft.start, draft.end);
+    if (days > MAX_RANGE_DAYS) return setError(`Choose at most ${MAX_RANGE_DAYS} days (this range is ${days} days)`);
     setError("");
     onChange({ preset: "custom", start: draft.start, end: draft.end });
   }
@@ -42,7 +44,7 @@ export function DateRangePicker({ range, onChange }) {
             <input type="date" value={draft.end} min={draft.start || undefined} onChange={(e) => setDraft({ ...draft, end: e.target.value })} />
           </label>
           <button className="btn" onClick={applyCustom}>Apply</button>
-          {error && <span className="field-error" role="alert">{error}</span>}
+          {error ? <span className="field-error" role="alert">{error}</span> : <span className="muted small">Up to {MAX_RANGE_DAYS} days</span>}
         </>
       ) : (
         <span className="muted range-label">
