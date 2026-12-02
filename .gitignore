@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Node
+node_modules/
+dia-dashboard/dist/
+
+# Runtime data (SQLite database and outbox files)
+data/
+
+# Local secrets (ServiceNow password, SharePoint token)
+.env
+
+# macOS
+.DS_Store
