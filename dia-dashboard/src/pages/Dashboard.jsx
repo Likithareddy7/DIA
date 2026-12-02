@@ -124,7 +124,7 @@ export function Dashboard({ range, setRange, onChanged }) {
     <>
       <header className="page-header">
         <div>
-          <h1>DIA emails</h1>
+          <h1>DIA Customer Emails</h1>
           <p className="muted">
             Inbox: {o?.system?.mailbox.address || "…"} · {lastRun ? `last run ${formatDateTime(lastRun.finished_at)}` : "not run yet"}
           </p>
