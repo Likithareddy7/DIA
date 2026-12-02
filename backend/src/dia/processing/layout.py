@@ -1,13 +1,9 @@
 """The columns each Lumen email is expected to carry, as Lumen writes them and in Lumen's order.
 
-Used for three checks on every customer-template email (see parse.parse_partial and Pipeline._ai_scan):
-1. Missing column: a column the Brightspeed template needs is not in the email -> held for review.
-2. Label change: a column is there, but its label differs in case ("Order Number" for "Order number")
-   or is a known alternative ("Address ID" for "Service ID") -> held for review.
-3. Position change: the columns are there, but in a different order -> held for review.
-
-The values are still read wherever they are; these checks only make sure a person looks at the email
-before anything is sent. Edit EXPECTED_COLUMNS when Lumen's standard layout changes.
+Used to detect missing columns and track label/order variations on customer-template emails
+(see parse.parse_partial and Pipeline._ai_scan). Label case and column positions do not block
+automation when the values pass normal field, ServiceNow, and duplicate checks. Edit EXPECTED_COLUMNS
+when Lumen's standard layout changes.
 """
 
 from __future__ import annotations

@@ -1,7 +1,8 @@
-"""Review rules from the Prabhu feedback round.
+"""Review rules from the Prabhu feedback round (points 1, 4 and 6).
 
-- A clean customer email (order found, values match, not sent before) goes out without a reviewer.
-- A label case / column position change that the AI scan confirmed goes out too, logged as done by AI.
+Points 2 (auto-send) and 5 (AI-checked label changes) are Suriya's code on main; their tests are in
+test_pipeline.py, test_ai_scan.py and test_dashboard_api.py.
+
 - A lower-level email is not sent once a higher-level one went out for the order (e.g. Connection Notice).
 - The dashboard counts what was not sent in two groups (pending review, fallout).
 - Dashboard date ranges are limited to 90 days.
@@ -9,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import replace
 from datetime import date, datetime, timedelta
@@ -17,7 +17,6 @@ from datetime import date, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-import dia.service as service
 from dia.api import create_app
 from dia.config import AiSettings, ReviewSettings, load_settings
 from dia.delivery import OutboxDelivery, RecordingDelivery
@@ -26,23 +25,11 @@ from dia.integrations.json_store import JsonStore
 from dia.integrations.servicenow import MockServiceNow
 from dia.integrations.sharepoint import MockSharePoint
 from dia.pipeline import Pipeline
-from dia.processing.ai_extract import AiFieldFinder
 from dia.samples import build_catalog, seed_mock_store
 from dia.storage import MailRepository
 from dia.workflow import Workflow
 
 DAY = "2026-11-23"
-# IP Config column label -> field, as Lumen writes them (layout.EXPECTED_COLUMNS).
-IP_LABELS = {
-    "Order number": "order_number",
-    "Customer name": "customer_name",
-    "Service location": "service_location",
-    "Service ID": "service_id",
-    "WAN IPv4": "wan_ip",
-    "Customer peer IPv4": "customer_wan_ip",
-    "Lumen (gateway) peer IPv4": "customer_gateway_ip",
-    "LAN IPv4": "customer_lan_ip",
-}
 
 
 class StubSource:
@@ -51,19 +38,6 @@ class StubSource:
 
     def fetch(self):
         yield from self._mails
-
-
-class FakeLlm:
-    name = "fake-model"
-
-    def __init__(self, answer: dict) -> None:
-        self.answer = answer
-
-    def complete_json(self, system: str, user: str, schema: dict) -> str:
-        return json.dumps(self.answer)
-
-    def healthy(self) -> bool:
-        return True
 
 
 @pytest.fixture
@@ -115,10 +89,8 @@ def _workflow(settings, store, repository, require_approval=False) -> Workflow:
                     require_approval=require_approval)
 
 
-def _run(settings, store, repository, *mails, llm=None, ai_clears_layout=True, require_approval=False):
-    finder = AiFieldFinder(llm) if llm is not None else None
-    Pipeline(StubSource(list(mails)), _workflow(settings, store, repository, require_approval), repository,
-             ai=finder, ai_clears_layout=ai_clears_layout).run()
+def _run(settings, store, repository, *mails, require_approval=False):
+    Pipeline(StubSource(list(mails)), _workflow(settings, store, repository, require_approval), repository).run()
 
 
 def _set_flag(store, order: str, column: str) -> None:
@@ -126,120 +98,6 @@ def _set_flag(store, order: str, column: str) -> None:
     row = next(r for r in rows if r["Title"] == order)
     row[column] = True
     store.save()
-
-
-def _ai_reads_every_column(sample, **changes) -> dict:
-    """An AI answer with every IP Config column as written in the email (changes: field -> other value)."""
-    values = {IP_LABELS[label]: (value, label) for label, value in _rows(sample) if label in IP_LABELS}
-    values.update({name: (value, None) for name, value in changes.items()})
-    return {"fields": {name: {"value": value, "label": label} for name, (value, label) in values.items()}}
-
-
-# --- Point 2: a clean email needs no reviewer ---------------------------------------------------------------
-
-
-def _patch_source(monkeypatch, mails):
-    monkeypatch.setattr(service, "MailDevSource", lambda _settings: StubSource(mails))
-    monkeypatch.setattr(service, "build_finder", lambda _settings: None)
-
-
-def test_clean_email_is_sent_automatically_by_default(settings, store, monkeypatch):
-    raw = _raw(_sample("ip_config"))
-    _patch_source(monkeypatch, [raw])
-    summary = service.run_pipeline(settings)  # what the dashboard's Run now and `python -m dia run` call
-
-    assert summary.by_status == {"SENT": 1}
-    repository = MailRepository(settings.database_path)
-    assert repository.get_mail(raw.message_id).status is MailStatus.SENT
-    assert [e["kind"] for e in repository.list_events(raw.message_id)][-1] == "COMPLETED"
-
-
-def test_auto_send_off_holds_every_customer_email(settings, store, monkeypatch):
-    raw = _raw(_sample("ip_config"))
-    _patch_source(monkeypatch, [raw])
-    service.run_pipeline(replace(settings, review=ReviewSettings(auto_send=False)))
-
-    record = MailRepository(settings.database_path).get_mail(raw.message_id)
-    assert record.status is MailStatus.PENDING and record.failure_reason is None
-
-
-def test_mismatch_and_fallout_still_wait_with_auto_send(settings, store, repository, monkeypatch):
-    sample = _sample("ip_config")
-    rows = [(label, "203.0.113.9/30" if label == "WAN IPv4" else value) for label, value in _rows(sample)]
-    mismatch = _raw(sample, "mismatch", _table(rows))
-    fallout = _raw(_sample("ip_config", 4))
-    _patch_source(monkeypatch, [mismatch, fallout])
-    service.run_pipeline(settings)
-
-    assert repository.get_mail("mismatch").failure_reason is FailureReason.FIELD_MISMATCH
-    assert repository.get_mail(fallout.message_id).failure_reason is FailureReason.ORDER_NOT_FOUND
-
-
-# --- Point 5: case / position changes cleared by the AI ------------------------------------------------------
-
-
-def _case_changed(sample):
-    rows = [("Order Number" if label == "Order number" else label, value) for label, value in _rows(sample)]
-    return _raw(sample, "case-change", _table(rows))
-
-
-def test_case_change_confirmed_by_ai_is_sent_and_logged_as_done_by_ai(settings, store, repository):
-    sample = _sample("ip_config")
-    raw = _case_changed(sample)
-    _run(settings, store, repository, raw, llm=FakeLlm(_ai_reads_every_column(sample)))
-
-    record = repository.get_mail("case-change")
-    assert record.status is MailStatus.SENT and record.failure_reason is None
-    events = repository.list_events("case-change")
-    kinds = [e["kind"] for e in events]
-    assert {"EMAIL_SENT", "SERVICENOW_UPDATED", "AI_SCAN"} <= set(kinds)
-    assert kinds[-2:] == ["AI_CLEARED", "COMPLETED"]
-    assert "APPROVED" not in kinds  # no person was involved
-    cleared = next(e for e in events if e["kind"] == "AI_CLEARED")
-    assert cleared["reason"] == "LAYOUT_CHANGED"
-    assert cleared["detail"].startswith("Done by AI, no reviewer: AI scan (fake-model)")
-    assert "Case: “Order Number” (expected “Order number”)" in cleared["detail"]
-
-    mail = TestClient(create_app(settings)).get("/api/mails/case-change").json()
-    assert mail["ai_cleared"] is True and mail["layout_changes"]
-
-
-def test_moved_column_confirmed_by_ai_is_sent(settings, store, repository):
-    sample = _sample("ip_config")
-    rows = _rows(sample)
-    location = next(row for row in rows if row[0] == "Service location")
-    rows.remove(location)
-    raw = _raw(sample, "moved", _table([location, *rows]))
-    _run(settings, store, repository, raw, llm=FakeLlm(_ai_reads_every_column(sample)))
-    assert repository.get_mail("moved").status is MailStatus.SENT
-
-
-def test_case_change_waits_when_the_ai_reads_a_different_value(settings, store, repository):
-    sample = _sample("ip_config")
-    raw = _case_changed(sample)
-    _run(settings, store, repository, raw, llm=FakeLlm(_ai_reads_every_column(sample, customer_wan_ip="198.51.100.6")))
-    record = repository.get_mail("case-change")
-    assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.AI_MISMATCH
-    assert "AI_CLEARED" not in [e["kind"] for e in repository.list_events("case-change")]
-
-
-def test_case_change_waits_when_the_ai_is_off_or_switched_off_in_config(settings, store, repository):
-    sample = _sample("ip_config")
-    _run(settings, store, repository, _case_changed(sample))  # no AI
-    assert repository.get_mail("case-change").failure_reason is FailureReason.LAYOUT_CHANGED
-
-    other = _raw(sample, "case-change-2", _case_changed(sample).body_html)
-    _run(settings, store, repository, other, llm=FakeLlm(_ai_reads_every_column(sample)), ai_clears_layout=False)
-    assert repository.get_mail("case-change-2").failure_reason is FailureReason.LAYOUT_CHANGED
-
-
-def test_renamed_label_still_waits_even_when_the_ai_agrees(settings, store, repository):
-    sample = _sample("ip_config")
-    rows = [("Address ID" if label == "Service ID" else label, value) for label, value in _rows(sample)]
-    raw = _raw(sample, "renamed", _table(rows))
-    _run(settings, store, repository, raw, llm=FakeLlm(_ai_reads_every_column(sample)))
-    record = repository.get_mail("renamed")
-    assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.LAYOUT_CHANGED
 
 
 # --- Point 6: higher-level emails supersede lower-level ones -------------------------------------------------

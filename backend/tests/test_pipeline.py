@@ -434,25 +434,25 @@ def test_address_labels_and_reversed_row_order_are_read_but_held_for_review(pipe
     assert parsed.fields["service_location"] == sample.location
     assert parsed.fields["service_id"] == original.fields["service_id"]
 
-    # Values are still read, but a changed label or column order waits for a reviewer, even with auto-send.
     Pipeline(StubSource([raw]), workflow, repository).run()
     record = repository.get_mail(raw.message_id)
-    assert record.status is MailStatus.PENDING
-    assert record.failure_reason is FailureReason.LAYOUT_CHANGED
-    assert record.failure_detail.startswith("Column label change: Position: LAN IPv4, ")
+    assert record.status is MailStatus.SENT
+    assert record.failure_reason is None
 
 
-def test_known_alternative_label_is_read_but_held_as_renamed(pipeline_parts):
-    catalog, workflow, repository, _ = pipeline_parts
+def test_known_alternative_label_is_read_and_automatically_sent(pipeline_parts):
+    catalog, workflow, repository, settings = pipeline_parts
     sample = _ip_config_sample(catalog)
     rows = [("Address ID" if label == "Service ID" else label, value) for label, value in _ip_rows(sample).items()]
     raw = _ip_mail(sample, rows, "address-id")
     Pipeline(StubSource([raw]), workflow, repository).run()
     record = repository.get_mail("address-id")
-    assert record.failure_reason is FailureReason.LAYOUT_CHANGED
-    assert record.failure_detail == "Column label change: Renamed: “Address ID” (expected “Service ID”)"
+    assert record.status is MailStatus.SENT
+    assert record.failure_reason is None
     payload, _ = repository.get_review(raw.message_id)
-    assert payload["draft"] and sample.location in payload["draft"]["html_body"]
+    assert payload["draft"] is None
+    sent_files = list(settings.outbox_dir.glob("*.json"))
+    assert len(sent_files) == 1 and sample.location in sent_files[0].read_text(encoding="utf-8")
 
 
 def _ip_rows(sample) -> dict[str, str]:
@@ -473,18 +473,17 @@ def test_standard_layout_is_not_flagged(pipeline_parts):
     assert record.status is MailStatus.SENT and record.failure_reason is None
 
 
-def test_label_case_change_is_held_as_layout_change(pipeline_parts):
+def test_label_case_change_is_automatically_sent_after_field_validation(pipeline_parts):
     catalog, workflow, repository, _ = pipeline_parts
     sample = _ip_config_sample(catalog)
     rows = [("Order Number" if label == "Order number" else label, value) for label, value in _ip_rows(sample).items()]
     raw = _ip_mail(sample, rows, "case-change")
     Pipeline(StubSource([raw]), workflow, repository).run()
     record = repository.get_mail("case-change")
-    assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.LAYOUT_CHANGED
-    assert record.failure_detail == "Column label change: Case: “Order Number” (expected “Order number”)"
+    assert record.status is MailStatus.SENT and record.failure_reason is None
 
 
-def test_moved_column_is_held_as_layout_change(pipeline_parts):
+def test_moved_column_is_automatically_sent_after_field_validation(pipeline_parts):
     catalog, workflow, repository, _ = pipeline_parts
     sample = _ip_config_sample(catalog)
     rows = list(_ip_rows(sample).items())
@@ -493,8 +492,7 @@ def test_moved_column_is_held_as_layout_change(pipeline_parts):
     raw = _ip_mail(sample, [location, *rows], "moved")  # Service location first, before Order number
     Pipeline(StubSource([raw]), workflow, repository).run()
     record = repository.get_mail("moved")
-    assert record.failure_reason is FailureReason.LAYOUT_CHANGED
-    assert record.failure_detail.startswith("Column label change: Position: Service location, Order number")
+    assert record.status is MailStatus.SENT and record.failure_reason is None
 
 
 def test_blank_service_location_is_filled_by_the_system_and_only_waits_for_approval(pipeline_parts):
@@ -548,7 +546,7 @@ def _settings_of(pipeline_parts):
     return pipeline_parts[3]
 
 
-def test_dashboard_retry_revalidates_without_sending(pipeline_parts, store):
+def test_dashboard_retry_sends_automatically_after_servicenow_is_corrected(pipeline_parts, store):
     catalog, _, repository, settings = pipeline_parts
     sample = _ip_config_sample(catalog)
     parsed = parse(_raw(sample), Route.IP_CONFIG)
@@ -576,8 +574,8 @@ def test_dashboard_retry_revalidates_without_sending(pipeline_parts, store):
     response = TestClient(create_app(mock_settings)).post(f"/api/mails/{message_id}/retry")
 
     assert response.status_code == 200
-    assert response.json()["status"] == "PENDING"
-    assert list(settings.outbox_dir.glob("*.json")) == []
+    assert response.json()["status"] == "SENT"
+    assert len(repository.list_sent_emails(message_id)) == 1
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--reset", action="store_true", help="clear DIA's database and reseed the mock data first")
     run.add_argument("--smtp", action="store_true", help="send through MailDev SMTP and bypass review")
     run.add_argument("--auto-send", action="store_true",
-                     help="send eligible outbound mails without review (default: config review.auto_send)")
+                     help="(legacy; eligible outbound mails are sent automatically by default)")
 
     commands.add_parser("send-samples", help="send the 28 sample mails to the DIA mailbox on MailDev")
 
@@ -63,8 +63,7 @@ def main(argv: list[str] | None = None) -> int:
                 settings,
                 reset=args.reset,
                 also_smtp=args.smtp,
-                # Default: the config decides (review.auto_send). --auto-send / --smtp send every eligible email.
-                require_approval=False if (args.auto_send or args.smtp) else None,
+                require_approval=False,
             )
         except ServiceNowAuthError as exc:
             print(f"Run stopped, no mails were recorded: {exc}", file=sys.stderr)

@@ -25,8 +25,8 @@ class FailureReason(str, Enum):
     FIELD_MISMATCH = "FIELD_MISMATCH"  # A mail value differs from the ServiceNow value; nothing was sent.
     SEND_ERROR = "SEND_ERROR"  # The outbound mail could not be delivered.
     STORE_ERROR = "STORE_ERROR"  # ServiceNow or SharePoint update failed.
-    LABEL_CHANGED = "LABEL_CHANGED"  # The AI scan found values under labels the rules do not know; a reviewer checks them.
-    LAYOUT_CHANGED = "LAYOUT_CHANGED"  # Every column is there, but a label's case / name or the column order changed.
+    LABEL_CHANGED = "LABEL_CHANGED"  # Legacy review reason for AI-found values in existing records.
+    LAYOUT_CHANGED = "LAYOUT_CHANGED"  # Legacy review reason for layout variations in existing records.
     AI_MISMATCH = "AI_MISMATCH"  # The AI scan read a different value than the label rules; a reviewer decides.
     # A value was blank in the Lumen email and DIA filled it from the ServiceNow order; a reviewer only approves.
     SYSTEM_FILLED = "SYSTEM_FILLED"

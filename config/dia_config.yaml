@@ -63,16 +63,8 @@ ai:
   timeout_seconds: 60
   max_email_chars: 6000
 
-# When a person has to look at a customer email before it goes out.
+# Customer email rules.
 review:
-  # true: a clean email goes out at once, with no reviewer: every value was read from the Lumen email, the order
-  # is in ServiceNow, the compared values match, and it was not sent before. Everything else waits on the dashboard.
-  # false: every customer email waits for approval.
-  auto_send: true
-  # true: a column label case or position change ("Order Number" for "Order number", columns in another order)
-  # that the AI scan confirmed (it read the same values, nothing missing) goes out without a reviewer. The audit
-  # log records that the AI cleared it. false: such emails wait for approval.
-  ai_clears_layout: true
   # Email levels per order. Once a higher-level email was sent for an order, lower-level emails are not sent
   # (status Skipped, reason "superseded"). Same level = both are needed. Remove to use these defaults.
   email_levels:

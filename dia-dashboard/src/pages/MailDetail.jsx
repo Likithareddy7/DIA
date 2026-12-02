@@ -128,17 +128,6 @@ function ReviewView({ mail, refresh }) {
           (marked “Filled by system”). Nothing to type: check the preview and approve.
         </p>
       )}
-      {mail.ai_cleared && (
-        <div className="callout info">
-          <SparkIcon size={14} /> Sent without a reviewer. The column labels changed, and the AI scan read every value the same way
-          as DIA’s label rules, so no person was needed. The audit log records this as done by AI.
-          <ul>
-            {mail.layout_changes.map((issue) => (
-              <li key={issue}>{issue}</li>
-            ))}
-          </ul>
-        </div>
-      )}
       {pending && Object.keys(mail.ai_disagree || {}).length > 0 && (
         <div className="callout warn">
           <SparkIcon size={14} /> The AI scan read a different value than the label rules. DIA kept the rules' value; use Edit if the AI is right:
@@ -672,6 +661,7 @@ const EVENT_ICON = {
   APPROVED: [CheckIcon, "#166534"],
   FIELDS_EDITED: [EditIcon, "#C2410C"],
   AI_SCAN: [SparkIcon, "#6D28D9"],
+  AI_AUTO_SENT: [SparkIcon, "#166534"],
   SERVICENOW_UPDATED: [DatabaseIcon, "#166534"],
   NOTE: [NoteIcon, "#C2410C"],
   RETRY: [RefreshIcon, "#C2410C"],

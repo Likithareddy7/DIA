@@ -51,14 +51,8 @@ class AiSettings:
 
 @dataclass(frozen=True)
 class ReviewSettings:
-    """Which customer emails go out without a reviewer (config section `review`)."""
+    """Customer email rules (config section `review`)."""
 
-    # A clean email (every value read from the Lumen email, order found in ServiceNow, values match, not already
-    # sent) is sent at once. false = every customer email waits for approval on the dashboard.
-    auto_send: bool = True
-    # A column label case / position change that the AI scan confirmed (it read the same values, nothing is
-    # missing) is sent without a reviewer and logged as done by AI. false = such emails wait for approval.
-    ai_clears_layout: bool = True
     # (route name, level) pairs. Once a higher-level email went out for an order, lower-level emails are not sent.
     # Empty = the default levels in workflow.DEFAULT_EMAIL_LEVELS.
     email_levels: tuple[tuple[str, int], ...] = ()
@@ -131,8 +125,6 @@ def _parse(raw: dict[str, Any]) -> Settings:
         ),
         enabled_templates=tuple(str(name).strip().upper() for name in (raw.get("enabled_templates") or ())),
         review=ReviewSettings(
-            auto_send=bool(review.get("auto_send", True)),
-            ai_clears_layout=bool(review.get("ai_clears_layout", True)),
             email_levels=tuple(
                 (str(name).strip().upper(), int(level)) for name, level in (review.get("email_levels") or {}).items()
             ),

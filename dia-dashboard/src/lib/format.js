@@ -71,7 +71,6 @@ export function describeMail(mail) {
   const reason = mail.failure_reason;
   switch (mail.status) {
     case "SENT":
-      if (mail.ai_cleared) return { label: "Sent", tone: "sent", reason: "Sent automatically · label change cleared by AI (see audit log)" };
       return { label: "Sent", tone: "sent", reason: "Workflow finished · systems updated" };
     case "SENDING":
       return { label: "Sending", tone: "pend", reason: "Being delivered" };
@@ -95,7 +94,7 @@ export function describeMail(mail) {
       if (reason === "SUPERSEDED") return { label: "Skipped", tone: "skip", reason: mail.failure_detail || "A higher-level email was already sent" };
       return { label: "Skipped", tone: "skip", reason: "Already sent for this order" };
     case "NOT_MATCHED":
-      return { label: "Skipped", tone: "skip", reason: "Not a DIA customer email (sender / subject)" };
+      return { label: "Skipped", tone: "skip", reason: "Not a DIA email (sender / subject)" };
     case "REJECTED":
       return { label: "Rejected", tone: "skip", reason: "Rejected by a reviewer" };
     case "CLOSED":
@@ -128,8 +127,8 @@ export const EVENT_LABELS = {
   FIELDS_EDITED: "Values entered by reviewer",
   NOTE: "Note",
   AI_SCAN: "AI scan",
+  AI_AUTO_SENT: "Automatically sent after AI validation",
   SERVICENOW_UPDATED: "ServiceNow order updated",
-  AI_CLEARED: "Done by AI · sent without a reviewer",
   CLOSED: "Closed as handled manually",
 };
 

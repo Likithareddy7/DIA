@@ -112,27 +112,27 @@ def _answer(**fields) -> dict:
     return {"fields": {name: {"value": value, "label": label} for name, (value, label) in fields.items()}}
 
 
-def test_renamed_label_is_found_by_ai_and_held_for_review_even_with_auto_send(settings, store, repository):
+def test_renamed_label_is_found_by_ai_and_automatically_sent_after_validation(settings, store, repository):
     raw, lan = _renamed_lan_mail()
     llm = FakeLlm(_answer(customer_lan_ip=(lan, NEW_LABEL)))
     record = _run(settings, store, repository, raw, llm, require_approval=False)
 
-    assert record.status is MailStatus.PENDING
-    assert record.failure_reason is FailureReason.LABEL_CHANGED
-    assert not list(settings.outbox_dir.glob("*.json")), "nothing may be sent before a reviewer checks AI values"
+    assert record.status is MailStatus.SENT and record.failure_reason is None
+    assert list(settings.outbox_dir.glob("*.json"))
     payload, _ = repository.get_review(raw.message_id)
     assert payload["parsed"]["ai_fields"] == ["customer_lan_ip"]
     assert payload["parsed"]["sources"]["customer_lan_ip"] == NEW_LABEL
-    assert payload["draft"] and lan in payload["draft"]["html_body"]
+    assert payload["draft"] is None
+    sent = repository.list_sent_emails(raw.message_id)
+    assert len(sent) == 1 and lan in repository.get_sent_email(sent[0]["id"])["html"]
     assert "customer_lan_ip" in llm.prompts[0] and NEW_LABEL in llm.prompts[0]
-    kinds = [e["kind"] for e in repository.list_events(raw.message_id)]
-    assert kinds == ["AI_SCAN", "NEEDS_REVIEW"]
+    ai_auto_sent = next(e for e in repository.list_events(raw.message_id) if e["kind"] == "AI_AUTO_SENT")
+    assert "successful AI validation" in ai_auto_sent["detail"]
+    assert "ServiceNow values matched" in ai_auto_sent["detail"]
 
     client = TestClient(create_app(settings))
     detail = client.get(f"/api/mails/{raw.message_id}").json()
-    assert detail["ai_check"] is True and detail["needs_fix"] is False and detail["can_approve"] is True
-    assert client.post(f"/api/mails/{raw.message_id}/approve").status_code == 200
-    assert client.post(f"/api/mails/{raw.message_id}/send").json()["status"] == "SENT"
+    assert detail["status"] == "SENT" and detail["can_approve"] is False
 
 
 def _normal_mail(message_id: str = "normal") -> RawMail:
@@ -143,6 +143,28 @@ def _normal_mail(message_id: str = "normal") -> RawMail:
 
 def _cells(sample) -> dict[str, str]:
     return dict(re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td></tr>", sample.html))
+
+
+@pytest.mark.parametrize("variation", ["case", "position"])
+def test_ai_verified_case_or_position_variation_is_automatically_sent(settings, store, repository, variation):
+    sample = _ip_sample()
+    cells = _cells(sample)
+    if variation == "case":
+        html = sample.html.replace("<td>Order number</td>", "<td>Order Number</td>")
+        answer = _answer(order_number=(cells["Order number"], "Order Number"))
+    else:
+        rows = re.findall(r"<tr>.*?</tr>", sample.html, re.S)
+        html = re.sub(r"(?:<tr>.*?</tr>)+", lambda _: "".join(reversed(rows)), sample.html, count=1, flags=re.S)
+        answer = _answer(customer_lan_ip=(cells["LAN IPv4"], "LAN IPv4"))
+    raw = RawMail("layout-" + variation, sample.subject, sample.sender, datetime(2026, 11, 23, 9, 0),
+                  ("dia-inbox@dia.local",), body_text=sample.text, body_html=html)
+
+    record = _run(settings, store, repository, raw, FakeLlm(answer))
+
+    assert record.status is MailStatus.SENT and record.failure_reason is None
+    payload, _ = repository.get_review(raw.message_id)
+    assert payload["parsed"]["layout"]
+    assert any(e["kind"] == "AI_AUTO_SENT" for e in repository.list_events(raw.message_id))
 
 
 def test_ai_scans_every_template_column_even_when_the_rules_find_everything(settings, store, repository):
@@ -205,9 +227,10 @@ def test_value_in_the_wrong_format_is_thrown_away(settings, store, repository):
 def test_invented_label_is_dropped_but_the_value_is_kept(settings, store, repository):
     raw, lan = _renamed_lan_mail()
     record = _run(settings, store, repository, raw, FakeLlm(_answer(customer_lan_ip=(lan, "LAN subnet"))))
-    assert record.failure_reason is FailureReason.LABEL_CHANGED
+    assert record.status is MailStatus.SENT and record.failure_reason is None
     payload, _ = repository.get_review(raw.message_id)
     assert payload["parsed"]["sources"]["customer_lan_ip"] == "(label not given)"
+    assert any(e["kind"] == "AI_AUTO_SENT" for e in repository.list_events(raw.message_id))
 
 
 def test_model_error_leaves_the_mail_for_a_reviewer(settings, store, repository):
@@ -231,16 +254,15 @@ def test_ai_is_not_used_for_routes_that_update_servicenow_directly(settings, sto
     assert llm.prompts == []
 
 
-def test_reviewer_can_replace_an_ai_value(settings, store, repository):
+def test_explicit_approval_requirement_still_holds_a_valid_ai_value(settings, store, repository):
     raw, lan = _renamed_lan_mail()
     _run(settings, store, repository, raw, FakeLlm(_answer(customer_lan_ip=(lan, NEW_LABEL))), require_approval=True)
     client = TestClient(create_app(settings))
 
-    edited = client.post(f"/api/mails/{raw.message_id}/fields", json={"values": {"customer_lan_ip": lan}}).json()
-    assert edited["status"] == "PENDING" and edited["failure_reason"] is None and edited["can_approve"] is True
     detail = client.get(f"/api/mails/{raw.message_id}").json()
-    assert detail["parsed"]["ai_fields"] == []
-    assert detail["parsed"]["sources"]["customer_lan_ip"] == "Entered by reviewer"
+    assert detail["status"] == "PENDING" and detail["failure_reason"] is None and detail["can_approve"] is True
+    assert client.post(f"/api/mails/{raw.message_id}/approve").status_code == 200
+    assert client.post(f"/api/mails/{raw.message_id}/send").json()["status"] == "SENT"
 
 
 def test_ollama_request_and_health_check():

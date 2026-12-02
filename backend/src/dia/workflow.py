@@ -169,7 +169,8 @@ class Workflow:
         order: dict[str, Any] | None = None,
     ) -> Outcome:
         """notify_fallout=False (used by a dashboard retry) records ORDER_NOT_FOUND without alerting again.
-        hold_for_review=True stops before sending even when approval is not required (used for AI values).
+        hold_for_review=True stops before sending even when approval is not required (used for unresolved AI
+        disagreements and values the system filled from ServiceNow).
         order: the ServiceNow order when the caller already looked it up (find_order); otherwise it is looked up."""
         if parsed.route is Route.SALESFORCE_FALLOUT:
             return self._salesforce(raw, parsed, approved, approved_draft, notify_fallout)

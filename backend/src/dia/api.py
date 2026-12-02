@@ -124,8 +124,6 @@ def _mail_json(
         "ai_disagree": parsed.get("ai_disagree") or {},
         # Blank in the Lumen email, filled from the ServiceNow order by DIA: the reviewer only approves.
         "system_fields": parsed.get("system_fields") or [],
-        # Sent without a reviewer because the AI scan cleared a column label case / position change.
-        "ai_cleared": bool(parsed.get("ai_cleared_layout")) and record.status is MailStatus.SENT,
         "has_draft": bool(draft),
         "can_approve": record.status is MailStatus.PENDING and bool(draft),
         "servicenow_updated_at": (repository.last_event(record.message_id, SERVICENOW_UPDATED) or {}).get("at"),
@@ -150,9 +148,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "dia_mailbox": settings.maildev.dia_folder_address,
             "servicenow_mode": settings.integrations.servicenow_mode,
             "sharepoint_mode": settings.integrations.sharepoint_mode,
-            "review_required": not settings.review.auto_send,
-            "auto_send": settings.review.auto_send,
-            "ai_clears_layout": settings.review.ai_clears_layout,
+            "review_required": False,
             "max_range_days": MAX_RANGE_DAYS,
             "categories": [route.value for route in Route if enabled is None or route in enabled],
             "statuses": [status.value for status in MailStatus],
@@ -326,7 +322,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def run() -> dict[str, object]:
         """Run now: deliver new Lumen emails waiting in data/mail_queue to the inbox, then fetch and process.
 
-        Clean emails are sent at once (config review.auto_send); the others wait in the review queue."""
+        Emails that pass every check are sent at once; the others wait in the review queue."""
         settings.html_mail_dir.mkdir(parents=True, exist_ok=True)
         try:
             delivered = send_html_files(settings, settings.html_mail_dir)

@@ -118,7 +118,7 @@ export function Dashboard({ range, setRange, onChanged }) {
       const b = result.by_status || {};
       const arrived = result.delivered ? `${result.delivered} Lumen email${result.delivered === 1 ? "" : "s"} delivered · ` : "";
       const ignored = result.ignored ? ` · ${result.ignored} other template${result.ignored === 1 ? "" : "s"} ignored` : "";
-      showToast(`${arrived}Checked the inbox: ${result.fetched - result.duplicates - (result.ignored || 0)} new · ${b.SENT || 0} sent automatically · ${b.PENDING || 0} to review · ${b.FAILED || 0} failed${ignored}`);
+      showToast(`${arrived}Checked the inbox: ${result.fetched - result.duplicates - (result.ignored || 0)} new · ${b.PENDING || 0} to review · ${b.FAILED || 0} failed${ignored}`);
       await Promise.all([overview.reload(), mails.reload()]);
       onChanged();
     } catch (error) {
@@ -133,7 +133,7 @@ export function Dashboard({ range, setRange, onChanged }) {
     const blob = new Blob([toCsv(mails.data || [])], { type: "text/csv" });
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
-    link.download = `dia-customer-emails-${range.start}-to-${range.end}.csv`;
+    link.download = `dia-emails-${range.start}-to-${range.end}.csv`;
     link.click();
     URL.revokeObjectURL(link.href);
   }
