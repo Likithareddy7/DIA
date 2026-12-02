@@ -102,7 +102,7 @@ def _add_servicenow_order(store: JsonStore, copy_of: str, order: str) -> None:
     store.save()
 
 
-def test_fallout_fix_and_retry_prepares_mail_without_a_second_alert(settings, store, repository, client):
+def test_fallout_fix_and_retry_sends_automatically_without_a_second_alert(settings, store, repository, client):
     sample = _sample("order_confirmation", 4)
     raw = _raw(sample)
     _run(settings, store, repository, raw)
@@ -122,17 +122,12 @@ def test_fallout_fix_and_retry_prepares_mail_without_a_second_alert(settings, st
     _add_servicenow_order(store, _sample("order_confirmation", 1).order, sample.order)
     assert client.post(f"/api/mails/{raw.message_id}/notes", json={"text": "Order id corrected by IT"}).status_code == 200
     retried = client.post(f"/api/mails/{raw.message_id}/retry").json()
-    assert retried["status"] == "PENDING", (retried["failure_reason"], retried["failure_detail"])
-    assert retried["can_approve"] is True
-
-    assert client.post(f"/api/mails/{raw.message_id}/approve").status_code == 200
-    sent = client.post(f"/api/mails/{raw.message_id}/send").json()
-    assert sent["status"] == "SENT"
+    assert retried["status"] == "SENT", (retried["failure_reason"], retried["failure_detail"])
     final = client.get(f"/api/mails/{raw.message_id}").json()
     assert [e["route"] for e in final["sent_emails"]] == ["SALESFORCE_FALLOUT", "ORDER_CONFIRMATION"]
     kinds = [e["kind"] for e in final["events"]]
     assert kinds[:2] == ["EMAIL_SENT", "FALLOUT"]
-    assert {"RETRY", "NOTE", "READY_FOR_APPROVAL", "APPROVED", "COMPLETED"} <= set(kinds)
+    assert {"RETRY", "NOTE", "COMPLETED"} <= set(kinds)
 
     # The fallout still counts in the month even though the mail was sent in the end.
     overview = client.get(f"/api/overview?start_date={DAY}&end_date={DAY}").json()
@@ -141,7 +136,7 @@ def test_fallout_fix_and_retry_prepares_mail_without_a_second_alert(settings, st
     assert overview["totals"]["sent"] == 1
 
 
-def test_missing_column_waits_for_a_reviewer_who_fills_it_in(settings, store, repository, client):
+def test_missing_column_waits_for_a_reviewer_then_sends_when_fixed(settings, store, repository, client):
     sample = _sample("ip_config", 1)
     raw = _raw(sample, body_html=_drop_row(sample.html, "Service Location"))
     _run(settings, store, repository, raw)
@@ -167,12 +162,11 @@ def test_missing_column_waits_for_a_reviewer_who_fills_it_in(settings, store, re
 
     lan = "192.168.2.0/24"  # the value the sample seeds in ServiceNow
     fixed = client.post(f"/api/mails/{raw.message_id}/fields", json={"values": {"customer_lan_ip": lan}}).json()
-    assert fixed["status"] == "PENDING" and fixed["needs_fix"] is False and fixed["can_approve"] is True
+    assert fixed["status"] == "SENT"
     detail = client.get(f"/api/mails/{raw.message_id}").json()
     assert detail["parsed"]["sources"]["customer_lan_ip"] == "Entered by reviewer"
-    assert lan in detail["draft"]["html"]
-    assert client.post(f"/api/mails/{raw.message_id}/approve").status_code == 200
-    assert client.post(f"/api/mails/{raw.message_id}/send").json()["status"] == "SENT"
+    sent = client.get(f"/api/sent-emails/{detail['sent_emails'][0]['id']}").json()
+    assert lan in sent["html"]
 
     reasons = {r["reason"]: r["count"] for r in client.get(f"/api/overview?start_date={DAY}&end_date={DAY}").json()["reasons"]}
     assert reasons["MISSING_FIELD"] == 1 and reasons["INVALID_FORMAT"] == 1

@@ -30,7 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     run = commands.add_parser("run", help="read new mails from the DIA mailbox on MailDev and process them")
     run.add_argument("--reset", action="store_true", help="clear DIA's database and reseed the mock data first")
     run.add_argument("--smtp", action="store_true", help="send through MailDev SMTP and bypass review")
-    run.add_argument("--auto-send", action="store_true", help="send eligible outbound mails without review")
+    run.add_argument("--auto-send", action="store_true",
+                     help="(legacy; eligible outbound mails are sent automatically by default)")
 
     commands.add_parser("send-samples", help="send the 28 sample mails to the DIA mailbox on MailDev")
 
@@ -62,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
                 settings,
                 reset=args.reset,
                 also_smtp=args.smtp,
-                require_approval=not (args.auto_send or args.smtp),
+                require_approval=False,
             )
         except ServiceNowAuthError as exc:
             print(f"Run stopped, no mails were recorded: {exc}", file=sys.stderr)

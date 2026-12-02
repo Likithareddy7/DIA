@@ -130,7 +130,7 @@ class Workflow:
         hold_for_review: bool = False,
     ) -> Outcome:
         """notify_fallout=False (used by a dashboard retry) records ORDER_NOT_FOUND without alerting again.
-        hold_for_review=True stops before sending even when approval is not required (used for AI values)."""
+        hold_for_review=True stops before sending even when approval is not required (used for unresolved AI disagreements)."""
         if parsed.route is Route.SALESFORCE_FALLOUT:
             return self._salesforce(raw, parsed, approved, approved_draft, notify_fallout)
         order = self._snow.find_order(parsed.order_number)

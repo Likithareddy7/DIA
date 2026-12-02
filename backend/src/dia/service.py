@@ -76,9 +76,9 @@ def run_pipeline(
     *,
     reset: bool = False,
     also_smtp: bool = False,
-    require_approval: bool = True,
+    require_approval: bool = False,
 ) -> RunSummary:
-    """Read and process new mails, holding outbound customer emails for review by default.
+    """Read and process new mails, automatically sending eligible customer emails by default.
 
     reset: clear DIA's database and, in mock mode, reseed the sample ServiceNow orders and SharePoint rows.
     """
@@ -117,7 +117,7 @@ def _workflow(settings: Settings, repository: MailRepository) -> Workflow:
         servicenow=_servicenow(settings, store),
         sharepoint=_sharepoint(settings, store),
         delivery=_delivery(settings, also_smtp=False, repository=repository),
-        require_approval=True,
+        require_approval=False,
     )
 
 
@@ -226,7 +226,7 @@ def servicenow_order(settings: Settings, repository: MailRepository, message_id:
 
 
 def can_retry(record: MailRecord | None, has_review: bool) -> bool:
-    """Retry re-runs the workflow from the ServiceNow lookup and stops at approval again.
+    """Retry re-runs the workflow from the ServiceNow lookup and automatically sends if it now passes.
 
     Safe when nothing reached the customer or the other systems: ORDER_NOT_FOUND (only the internal alert
     went out, and a retry does not repeat it), FIELD_MISMATCH and INVALID_FORMAT. STORE_ERROR and
@@ -274,8 +274,8 @@ def edit_fields(
 ) -> MailRecord:
     """Fill in or correct values a reviewer was asked to fix, then rebuild the Brightspeed email.
 
-    Only values of a mail that is waiting for a fix can change. Nothing is sent: a mail whose values are
-    complete goes back to PENDING with a fresh draft and still needs approval.
+    Only values of a mail that is waiting for a fix can change. Once complete, values are revalidated and
+    the mail is sent automatically if the ServiceNow and duplicate checks pass.
     """
     record = repository.get_mail(message_id)
     review = repository.get_review(message_id)

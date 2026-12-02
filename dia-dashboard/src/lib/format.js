@@ -123,6 +123,7 @@ export const EVENT_LABELS = {
   FIELDS_EDITED: "Values entered by reviewer",
   NOTE: "Note",
   AI_SCAN: "AI scan",
+  AI_AUTO_SENT: "Automatically sent after AI validation",
   SERVICENOW_UPDATED: "ServiceNow order updated",
   CLOSED: "Closed as handled manually",
 };

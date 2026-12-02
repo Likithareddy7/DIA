@@ -134,7 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "dia_mailbox": settings.maildev.dia_folder_address,
             "servicenow_mode": settings.integrations.servicenow_mode,
             "sharepoint_mode": settings.integrations.sharepoint_mode,
-            "review_required": True,
+            "review_required": False,
             "categories": [route.value for route in Route if enabled is None or route in enabled],
             "statuses": [status.value for status in MailStatus],
         }
@@ -311,7 +311,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             delivered = send_html_files(settings, settings.html_mail_dir)
         except OSError as exc:
             raise HTTPException(status_code=503, detail=f"Could not deliver queued emails to MailDev: {exc}") from exc
-        summary = run_pipeline(settings, require_approval=True)
+        summary = run_pipeline(settings)
         by_status = {status.value: summary.by_status.get(status.value, 0) for status in MailStatus}
         return {"delivered": len(delivered), "fetched": summary.read, "duplicates": summary.skipped_already_stored,
                 "ignored": summary.ignored_other_templates, "by_status": by_status}

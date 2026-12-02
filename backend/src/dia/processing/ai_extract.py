@@ -8,9 +8,9 @@ How it is used (see Pipeline._process):
    JSON: for each value, the value copied from the email and the label it was under.
 3. The answer is never trusted as is. A value is kept only if it appears in the email word for word
    (spacing and case aside) and passes the same format checks as the rules (e.g. IP addresses).
-4. A value only the AI found fills the template and holds the mail for review (reason LABEL_CHANGED).
-   A value where the AI and the rules disagree keeps the rules' value and holds the mail (AI_MISMATCH).
-   Both apply even when DIA runs with --auto-send. The reviewer sees each value with its label.
+4. A value only the AI found fills the template. If it passes format and ServiceNow checks, the mail
+   can be sent automatically. A value where the AI and the rules disagree keeps the rules' value and
+   holds the mail for review (AI_MISMATCH).
 
 Providers: Google Gemini (API key), a local model through Ollama, or any server with the OpenAI
 chat-completions API. With Ollama the email never leaves the machine; with Gemini the email text is
@@ -36,9 +36,9 @@ from dia.processing.layout import column_fields
 
 log = logging.getLogger(__name__)
 
-# Routes whose result always goes through the review gate before anything is sent or updated.
+# Customer-email routes for which DIA uses AI to find and validate template values.
 # Routes that update ServiceNow directly (internal commit dates, customer delay, demarcation,
-# Salesforce) never use the AI, so an AI value can never change a system without a reviewer.
+# Salesforce) are intentionally rule-based and never use the AI.
 AI_ROUTES: frozenset[Route] = frozenset(
     {Route.ORDER_CONFIRMATION, Route.IP_CONFIG, Route.FOC, Route.TECHNICAL_DISPATCH, Route.CONNECTION_NOTICE}
 )

@@ -75,6 +75,20 @@ class Pipeline:
             if parsed_data.get("ai"):
                 self._repo.add_event(record.message_id, self._clock(), "AI_SCAN",
                                      detail=parsed_data["ai"]["summary"], order_number=order_number)
+                if (
+                    record.status is MailStatus.SENT
+                    and not parsed_data["ai"].get("error")
+                    and not parsed_data.get("ai_disagree")
+                ):
+                    model = parsed_data["ai"].get("model", "configured model")
+                    self._repo.add_event(
+                        record.message_id,
+                        self._clock(),
+                        "AI_AUTO_SENT",
+                        detail=f"Automatically sent after successful AI validation ({model}); "
+                               "ServiceNow values matched and the order was not a duplicate",
+                        order_number=order_number,
+                    )
             record_snow_updates(self._repo, record.message_id, snow_updates, order_number)
             record_outcome(self._repo, record, self._clock(), order_number)
             summary.count(record.status)
@@ -108,8 +122,6 @@ class Pipeline:
                 partial = parse_partial(raw, route)
                 ai_result = self._ai_scan(raw, route, partial)
                 parsed = to_parsed(partial)
-            # AI values, AI/rule disagreements and changed column labels or positions always wait for a
-            # reviewer, even when DIA runs with --auto-send.
             flags = review_flags(partial)
             outcome: Outcome = self._workflow.handle(raw, parsed, hold_for_review=needs_review(flags))
             outcome = mark_review_outcome(outcome, flags)
@@ -184,7 +196,7 @@ def _same(a: str, b: str) -> bool:
 
 
 def review_flags(source: PartialParse | dict[str, Any] | None) -> dict[str, Any]:
-    """What makes a mail need a reviewer besides missing values: from a PartialParse or a stored payload."""
+    """Return AI/layout metadata used to decide whether an unresolved disagreement needs review."""
     if source is None:
         return {"ai_fields": [], "ai_disagree": {}, "layout": []}
     if isinstance(source, PartialParse):
@@ -195,26 +207,22 @@ def review_flags(source: PartialParse | dict[str, Any] | None) -> dict[str, Any]
 
 
 def needs_review(flags: dict[str, Any]) -> bool:
-    return bool(flags["ai_fields"] or flags["ai_disagree"] or flags["layout"])
+    # AI-found fields and layout variations are safe to automate after normal validation.
+    # A disagreement between two extracted values still needs a person to resolve it.
+    return bool(flags["ai_disagree"])
 
 
 def mark_review_outcome(outcome: Outcome, flags: dict[str, Any]) -> Outcome:
     """Name why a mail that is otherwise ready for approval is held.
 
-    Order: values only the AI found (LABEL_CHANGED), then AI/rule disagreements (AI_MISMATCH), then
-    changed column labels or positions (LAYOUT_CHANGED). Missing values are reported before all of these.
+    Only unresolved AI/rule disagreements require review here. AI-found values and layout changes are
+    allowed through when the normal field and ServiceNow checks succeed.
     """
     if not (outcome.status is MailStatus.PENDING and outcome.draft is not None and outcome.failure_reason is None):
         return outcome
-    if flags["ai_fields"]:
-        return replace(outcome, failure_reason=FailureReason.LABEL_CHANGED,
-                       failure_detail="Found by AI, check before approving: " + ", ".join(flags["ai_fields"]))
     if flags["ai_disagree"]:
         return replace(outcome, failure_reason=FailureReason.AI_MISMATCH,
                        failure_detail="AI read a different value for: " + ", ".join(flags["ai_disagree"]))
-    if flags["layout"]:
-        return replace(outcome, failure_reason=FailureReason.LAYOUT_CHANGED,
-                       failure_detail="Column label change: " + "; ".join(flags["layout"]))
     return outcome
 
 

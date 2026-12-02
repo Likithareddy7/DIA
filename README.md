@@ -2,7 +2,7 @@
 
 Proof of concept for the first step of the DIA action plan. DIA reads Lumen order and case mails from a mailbox, applies the Power Automate routing rules exported in `docs\DIA_20261123070625`, extracts fields from the HTML tables, renders and sends the outbound mails, updates the configured ServiceNow and SharePoint integrations (mock or live adapters), and shows the results on the React dashboard.
 
-Filtering and routing (which template a mail belongs to) are rule-based and follow the Power Automate flow. Reading the fields uses label rules plus an AI scan, with column checks that hold changed or incomplete emails for review (see "AI scan and column checks").
+Filtering and routing (which template a mail belongs to) are rule-based and follow the Power Automate flow. Reading the fields uses label rules plus an AI scan. Emails are sent automatically after all required values are validated, the ServiceNow record matches, and the SharePoint duplicate check passes; incomplete or ambiguous emails go to review (see "AI scan and column checks").
 
 ## Architecture
 
@@ -117,8 +117,8 @@ python -m dia serve
 | `python -m pytest` | Runs `tests\test_pipeline.py`. It runs all 28 samples through the real pipeline and checks each outcome, the rerun skip, and the routing cases. |
 | `python -m dia send-samples` | Sends the 28 sample mails through MailDev SMTP to `dia-inbox@dia.local`. Needs MailDev running. |
 | `python -m dia send-html` | Sends each top-level `.html` file in `data\mail_queue` to the MailDev DIA inbox. The filename (without `.html`) is the subject; successfully sent files move to `data\mail_queue\sent` to prevent sending them again. |
-| `python -m dia run --reset` | Clears the SQLite DB and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, and queues eligible outbound mail for dashboard review. |
-| `python -m dia run --reset --auto-send` | Runs the same processing without the review gate. The sample result is `SENT 21, FAILED 7`. |
+| `python -m dia run --reset` | Clears the SQLite DB and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, and automatically sends eligible outbound mail. |
+| `python -m dia run --reset --auto-send` | Legacy alias; eligible mail is already sent automatically by default. The sample result is `SENT 21, FAILED 7`. |
 | `python -m dia serve` | Starts the REST API on `http://127.0.0.1:8000` (docs at `/docs`). The dashboard reads from it. |
 
 Other commands:
@@ -174,9 +174,9 @@ When a customer email is sent, DIA writes the order notes (`u_m_order_notes`, co
 
 ### Review gate and fixes
 
-- **Customer emails wait for approval.** `python -m dia run` and **Run now** hold each customer email as `PENDING`. Approve & send asks for confirmation, sends, updates ServiceNow and sets the SharePoint flag. `--auto-send` restores the old no-review behaviour.
-- **Missing or malformed values go to review, not to FAILED.** A missing required column, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason. The reviewer enters the value (from the order form or Lumen) and saves; DIA rebuilds the email, which then still needs approval. Nothing is guessed.
-- **Fallout alerts go out at once.** When the order is not in ServiceNow, the internal fallout alert is sent immediately (it does not wait for approval) and the email is `FAILED` / `ORDER_NOT_FOUND`. After the order form is fixed, **Retry** runs the workflow again from the ServiceNow lookup and stops at approval. A retry never sends the alert a second time.
+- **Successful customer emails send automatically.** `python -m dia run` and **Run now** send when all needed values are present, match ServiceNow, and the SharePoint duplicate flag is clear. ServiceNow and SharePoint are updated after delivery. **Approve & send** remains available for items intentionally held in review.
+- **Missing or malformed values go to review, not to FAILED.** A missing required column, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason. The reviewer enters the value (from the order form or Lumen) and saves; after validation and successful ServiceNow/duplicate checks, DIA sends it automatically. Nothing is guessed.
+- **Fallout alerts go out at once.** When the order is not in ServiceNow, the internal fallout alert is sent immediately (it does not wait for approval) and the email is `FAILED` / `ORDER_NOT_FOUND`. After the order form is fixed, **Retry** runs the workflow again; if all checks pass, the customer email sends automatically. A retry never sends the alert a second time.
 - **Retry** is also allowed for mismatches. It stays blocked for `STORE_ERROR` and `SEND_ERROR`, which may have partly completed; close those with a note instead.
 - **SharePoint row:** every customer template now finds or creates the order's tracking row (before, only IP Config created it, so other templates failed on a new order).
 - **History:** every processing result and reviewer action is written to the `events` table, and every sent email (with its HTML) to `sent_emails`. Monthly counts use these, so a fallout that was later fixed still counts as a fallout.
@@ -198,15 +198,16 @@ Each email is then checked against the expected Lumen layout for its template
 
 | Lumen email | Status |
 |---|---|
-| Every column, expected labels and order | Pending review · Email ready (or sent with `--auto-send`) |
-| A label in a different case (`Order Number` for `Order number`) or a known alternative (`Address ID`) | Pending review · Column label change: Case sensitive / Renamed |
-| Columns in a different order | Pending review · Column label change: Position |
+| Every column, expected labels and order | Automatically sent after normal validation |
+| A label in a different case (`Order Number` for `Order number`) or a known alternative (`Address ID`) | Automatically sent after normal validation |
+| Columns in a different order | Automatically sent after normal validation |
 | A column the template needs is missing (e.g. Service location in IP Config) | Pending review · Missing column: Service location |
-| Value found only by the AI | Pending review · Label changed (found by AI) |
+| Value found only by the AI | Automatically sent after format, ServiceNow, and duplicate checks pass |
 | AI and rules read different values | Pending review · AI read a different value |
 
-Values are still read wherever they are; these statuses only make sure a person checks the email before it is
-sent. They apply even with `--auto-send`. A missing value is entered in the review window, which rebuilds the email.
+Values are read wherever they are. Case, label, and position variations do not block a validated send.
+An unresolved disagreement, missing value, malformed value, ServiceNow mismatch, or duplicate still prevents sending.
+Successful AI-assisted sends appear in the email history and audit log as **Automatically sent after AI validation**.
 Code: `backend\src\dia\processing\ai_extract.py`, `layout.py`, `pipeline.py`.
 
 **Set up (Claude, the default in `config\dia_config.yaml`):**
@@ -225,7 +226,7 @@ DIA calls Claude (`claude-opus-5-5`, low effort) through the official `anthropic
 
 - The AI scans every customer-template email (Order Confirmation, IP Config, FOC, Technician Dispatch, Connection Notice), so every such email's text is sent to the model. Templates that update ServiceNow directly never use it.
 - The model must say which label each value was under. A value is kept only if it appears in the email word for word and passes the same checks as the rules (for example a valid IP address or network); otherwise it is ignored and the field stays "Missing". A label the model invents is not shown.
-- An email that uses an AI value always waits for approval (status "Pending review · Label changed (found by AI)"), even with `--auto-send`. The review window marks each value "Found by AI · check", shows the label it came from, and has **Edit** to correct it.
+- An AI-found value is accepted only if it appears in the email and passes the same format validation as rule-found values. It can be sent automatically when the ServiceNow and duplicate checks also pass. Successful AI-assisted sends are explicitly marked in the audit log; unresolved disagreements and invalid or missing values stay in review.
 - If the model is not running or answers badly, nothing breaks: the label rules and column checks still run, a missing value waits for a reviewer, and the AI error is in the email's history.
 - Each scan is in the email's history and the audit log (what was found, under which label, which model, how long it took).
 
@@ -250,7 +251,7 @@ The flow appends a literal " PM" to every date. DIA stores the real date-time an
 - Variants 1 to 3 are seeded in the mock ServiceNow store.
 - Variant 4 is not seeded and follows the fallout path (`ORDER_NOT_FOUND`).
 
-With `--auto-send`, the expected result after `run --reset` is `SENT 21`, `FAILED 7`. With review enabled, customer-bound sends wait for approval in the dashboard.
+The expected result after `run --reset` is `SENT 21`, `FAILED 7`; successful customer-bound sends are automatic, while failed or incomplete items remain available in the dashboard for review.
 
 ## Disabled scripts
 
