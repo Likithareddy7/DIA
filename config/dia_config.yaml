@@ -1,0 +1,71 @@
+# DIA POC configuration. Relative paths are resolved from the project root.
+
+app:
+  database_path: data/dia.db
+  outbox_dir: data/outbox
+  html_mail_dir: data/mail_queue
+  mock_store_path: data/mock_store.json
+  log_level: INFO
+
+# Open-source MailDev server used as the mail transport (no Outlook/COM, no Graph).
+# Start it with: npx maildev   (SMTP on 1025, web UI and REST API on 1080).
+maildev:
+  smtp_host: 127.0.0.1
+  smtp_port: 1025
+  api_url: http://127.0.0.1:1080
+  # MailDev has no folders. DIA mails are addressed to this mailbox, and the reader
+  # only picks up mails whose To-list contains it. This is the "DIA folder".
+  dia_folder_address: dia-inbox@dia.local
+  # Demo: also send DIA's outbound emails (customer emails, fallout alerts) to MailDev, so they show at
+  # http://localhost:1080. MailDev keeps every email locally; nothing reaches a real mailbox.
+  send_outbound: true
+
+notifications:
+  from_address: dia-noreply@dia.local
+  # Recipients of the Salesforce automation-fallout mail.
+  fallout_recipients:
+    - support.team1@example.com
+    - support.team2@example.com
+    - support.team3@example.com
+    - support.team4@example.com
+  # Blind copies on customer mails (flow: EmailBCC / enhancedip for Connection Notice).
+  email_bcc:
+    - sales.manager@example.com
+    - enhanced.ip.team@example.com
+  copyright_year: 2026
+  # Internal recipients of the care-response technician-dispatch mail (flow: CareResponseRouting branch).
+  internal_recipients:
+    - support.team1@example.com
+    - support.team2@example.com
+
+integrations:
+  # mock = JSON store in data/mock_store.json. live = real endpoint (needs credentials/access).
+  servicenow_mode: live
+  servicenow_table_url: https://dev407203.service-now.com/api/now/table/u_sn_ind_tmt_orm_ew_dia_order_form_details
+  sharepoint_mode: mock
+  # Live SharePoint: personal OneDrive site and list display name. Token comes from SP_ACCESS_TOKEN.
+  sharepoint_site_url: https://infics-my.sharepoint.com/personal/nandhagopalr_infinite_com
+  sharepoint_list_title: DIA_emails
+
+# AI scan: when a required value cannot be found by its label (e.g. Lumen renamed a column),
+# a language model reads the email and looks for it. Values it finds are checked against the
+# email text and always wait for a reviewer. Off: enabled: false (DIA then works exactly as before).
+# Check the set-up with:  python -m dia ai-check
+ai:
+  enabled: true
+  provider: anthropic         # anthropic | gemini | ollama | openai_compatible
+  model: claude-opus-5-5      # anthropic: claude-opus-5-5. gemini: e.g. gemini-2.5-flash. ollama: e.g. qwen2.5:3b
+  # anthropic: the key comes from ANTHROPIC_API_KEY in the .env file.
+  # gemini: the key comes from GEMINI_API_KEY in the .env file, never from this file. base_url is chosen from
+  #   the key (Vertex AI express keys "AQ." or AI Studio keys "AIza"); set it only to override.
+  # ollama: base_url: http://127.0.0.1:11434   openai_compatible: a URL ending in /v1, key from DIA_AI_API_KEY
+  base_url: ""
+  timeout_seconds: 60
+  max_email_chars: 6000
+
+# Templates DIA processes. Demo: IP Config only. Other Lumen emails are ignored (not stored, not answered),
+# and the dashboard shows only these templates. Remove the list (or leave it empty) to process every template:
+#   ORDER_CONFIRMATION, CUSTOMER_COMMIT_DATE, IP_CONFIG, FOC, TECHNICAL_DISPATCH, CONNECTION_NOTICE,
+#   CUSTOMER_DELAY, DEMARCATION_INFO, SALESFORCE_FALLOUT
+enabled_templates:
+  - IP_CONFIG
