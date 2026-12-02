@@ -1,4 +1,0 @@
-# Installs the dia package (editable) with dev tools. This is the default for folder-based runs.
-# Dependencies are declared in pyproject.toml; this file is the one-command entry point.
--e .[dev]
-
