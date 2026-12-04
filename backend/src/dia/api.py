@@ -34,9 +34,6 @@ from dia.storage import MailRepository
 
 DAY_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 DASHBOARD_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
-# Longest date range the dashboard filters accept (today, 7 and 30 days, or a custom range up to this).
-# The work queues (review queue, fallouts) list every open item whatever its date, so /api/mails has no limit.
-MAX_RANGE_DAYS = 90
 
 
 def _today() -> str:
@@ -48,21 +45,12 @@ def _month_ago() -> str:
 
 
 def _range(start_date: str | None, end_date: str | None) -> tuple[str, str]:
-    """Default range is the last 30 days (today included). A range may span at most MAX_RANGE_DAYS days."""
+    """Default range is the last 30 days (today included)."""
     if (start_date is None) != (end_date is None):
         raise HTTPException(status_code=422, detail="Both start_date and end_date are required")
     start, end = (start_date, end_date) if start_date and end_date else (_month_ago(), _today())
     if start > end:
         raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
-    try:
-        days = (date.fromisoformat(end) - date.fromisoformat(start)).days + 1
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=f"Not a calendar date: {exc}") from exc
-    if days > MAX_RANGE_DAYS:
-        raise HTTPException(
-            status_code=422,
-            detail=f"The date range can be at most {MAX_RANGE_DAYS} days; this one is {days} days",
-        )
     return start, end
 
 
@@ -149,7 +137,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "servicenow_mode": settings.integrations.servicenow_mode,
             "sharepoint_mode": settings.integrations.sharepoint_mode,
             "review_required": False,
-            "max_range_days": MAX_RANGE_DAYS,
             "categories": [route.value for route in Route if enabled is None or route in enabled],
             "statuses": [status.value for status in MailStatus],
         }

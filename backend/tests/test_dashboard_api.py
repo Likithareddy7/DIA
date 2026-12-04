@@ -146,6 +146,11 @@ def test_missing_column_waits_for_a_reviewer_then_sends_when_fixed(settings, sto
 
     sample = _sample("ip_config", 2)
     raw = _raw(sample, body_html=_drop_row(sample.html, "LAN IPv4"))
+    # Point 7: ServiceNow would fill a LAN value it has, so this order has none there either.
+    for row in store.collection("servicenow"):
+        if row["u_opportunityid"] == sample.order:
+            row["u_m_lan_ipv4"] = ""
+    store.save()
     _run(settings, store, repository, raw)
 
     detail = client.get(f"/api/mails/{raw.message_id}").json()

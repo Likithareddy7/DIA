@@ -4,8 +4,10 @@ Example: the Service location row is empty. The DIA order form has the site addr
 there, the same way the Power Automate flow builds GET_SITE_ADDRESS. The mail then waits for a reviewer
 to approve it (SYSTEM_FILLED); the reviewer does not type the value.
 
-Only fields with a ServiceNow source are filled. Values that only Lumen knows (IP addresses, dates) are
-never taken from ServiceNow: when they are blank the mail still waits for a fix.
+Every template value that has a ServiceNow column is filled this way, the IP values included. When
+ServiceNow does not have the value either (or has no column for it, e.g. dates), the mail still waits
+for a fix. The other way round (blank in ServiceNow, present in the email) the email's value is used:
+see compare.py.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from dia.processing.compare import HEADER_FIELDS, IP_CONFIG_FIELDS
 from dia.processing.fields import service_id
 
 # Field -> ServiceNow columns. One column: the first non-blank candidate is used. Address: the parts are joined.
@@ -25,6 +28,8 @@ ADDRESS_COLUMNS: tuple[str, ...] = (
 SYSTEM_SOURCES: dict[str, tuple[str, ...]] = {
     "customer_name": ("u_frm_o_customer_name", "u_m_customer_name"),
     "service_id": ("u_ln_serviceid",),
+    # The columns DIA compares (and writes after sending): product, IP version and the IP Config values.
+    **{field: (column,) for field, _, column in HEADER_FIELDS + IP_CONFIG_FIELDS if field != "customer_name"},
 }
 SYSTEM_FILLABLE: frozenset[str] = frozenset({"service_location", *SYSTEM_SOURCES})
 SYSTEM_SOURCE_LABEL = "ServiceNow order (filled by system)"

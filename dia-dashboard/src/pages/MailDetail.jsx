@@ -169,7 +169,7 @@ function ReviewView({ mail, refresh }) {
             <h2 className="section-title">{mail.status === "SENT" ? "Sent · Brightspeed email" : "Outgoing · Brightspeed email (preview)"}</h2>
             {draft ? (
               <p className="muted small">
-                From: {draft.from} · To: {draft.to.join(", ")}<br />
+                From: {draft.from} · To: {draft.to.join(", ") || "— (no customer email in ServiceNow)"}<br />
                 BCC: {draft.bcc.join(", ") || "—"}<br />Subject: {draft.subject}
               </p>
             ) : (
@@ -395,7 +395,7 @@ function Comparison({ checks }) {
                 <td>{c.label}</td>
                 <td className="num">{c.mail_value || <span className="muted">—</span>}</td>
                 <td className="num">{c.servicenow_value || <span className="muted">blank</span>}</td>
-                <td><StatusBadge tone={c.result === "MATCH" ? "sent" : "mis"}>{c.result === "MATCH" ? "Match" : c.result === "MISSING" ? "Blank in ServiceNow" : "Differs"}</StatusBadge></td>
+                <td><StatusBadge tone={c.result === "MATCH" ? "sent" : c.result === "MISSING" ? "info" : "mis"}>{c.result === "MATCH" ? "Match" : c.result === "MISSING" ? "Blank in ServiceNow · Lumen value used" : "Differs"}</StatusBadge></td>
               </tr>
             ))}
           </tbody>

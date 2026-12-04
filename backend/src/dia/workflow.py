@@ -311,19 +311,33 @@ class Workflow:
         if not_matching(checks):
             return _not_matched(checks)
 
+        context = self._context(route, parsed, raw, order)
+        html = render(TEMPLATE_BY_ROUTE[route], context)
+
         if route is Route.TECHNICAL_DISPATCH and care_response:
             to = self._settings.internal_recipients
             bcc: tuple[str, ...] = ()
         else:
             customer = str(order.get(CUSTOMER_EMAIL_FIELD) or "").strip()
-            if not customer:
-                return _failed(FailureReason.MISSING_FIELD, "No customer notification email in ServiceNow")
-            to = (customer,)
             sales = str(order.get(SALES_CONTACT_FIELD) or "").strip()
             bcc = self._settings.email_bcc + ((sales,) if sales else ())
+            if not customer:
+                # Not sent, but keep the Brightspeed email (no To address) so the dashboard can preview it.
+                preview = OutboundMail(
+                    route=route.value,
+                    order_number=order_number,
+                    from_address=self._settings.from_address,
+                    to=(),
+                    bcc=bcc,
+                    subject=SUBJECTS[route].format(order=order_number),
+                    html_body=html,
+                    created_at=now,
+                    source_message_id=raw.message_id,
+                )
+                return Outcome(MailStatus.FAILED, FailureReason.MISSING_FIELD,
+                               "No customer notification email in ServiceNow", draft=preview)
+            to = (customer,)
 
-        context = self._context(route, parsed, raw, order)
-        html = render(TEMPLATE_BY_ROUTE[route], context)
         outbound = approved_draft or OutboundMail(
             route=route.value,
             order_number=order_number,
@@ -350,7 +364,8 @@ class Workflow:
             self._sp.update_row(row["ID"], {flag: True, sent_on: now.isoformat()})
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"Mail sent but SharePoint flag not set: {exc}")
-        return Outcome(MailStatus.SENT, checks=tuple(checks))
+        # Keep the email that went out, so the dashboard shows it (also when it was sent automatically).
+        return Outcome(MailStatus.SENT, checks=tuple(checks), draft=outbound)
 
     def _superseded_by(self, route: Route, row: dict[str, Any]) -> Route | None:
         """The highest-level email already sent for the order that is above this route's level, or None."""

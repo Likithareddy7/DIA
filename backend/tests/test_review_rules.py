@@ -5,14 +5,14 @@ test_pipeline.py, test_ai_scan.py and test_dashboard_api.py.
 
 - A lower-level email is not sent once a higher-level one went out for the order (e.g. Connection Notice).
 - The dashboard counts what was not sent in two groups (pending review, fallout).
-- Dashboard date ranges are limited to 90 days.
+- Dashboard date ranges can be any length, so emails older than 90 days can be found.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import replace
-from datetime import date, datetime, timedelta
+from datetime import datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -178,21 +178,16 @@ def test_overview_splits_not_sent_into_pending_review_and_fallout(settings, stor
     assert totals["review_open"] + totals["fallouts_open"] == totals["not_sent"]
 
 
-# --- Point 4: custom date range at most 90 days ---------------------------------------------------------------
+
+# --- Point 4: any date range can be fetched (no 90-day limit) -------------------------------------------------
 
 
-def test_date_range_is_limited_to_90_days(settings):
+def test_date_range_has_no_day_limit(settings, store, repository):
+    old = datetime(2025, 3, 10, 9, 0)  # more than 90 days before the end of the range
+    _run(settings, store, repository, _raw(_sample("ip_config", 1), received_at=old))
+
     client = TestClient(create_app(settings))
-    end = date(2026, 11, 30)
-    ok = (end - timedelta(days=89)).isoformat()  # 90 days, both ends included
-    too_long = (end - timedelta(days=90)).isoformat()  # 91 days
-
-    for path in ("/api/overview", "/api/events", "/api/comparisons"):
-        assert client.get(f"{path}?start_date={ok}&end_date={end}").status_code == 200, path
-        response = client.get(f"{path}?start_date={too_long}&end_date={end}")
-        assert response.status_code == 422, path
-        assert response.json()["detail"] == "The date range can be at most 90 days; this one is 91 days"
-
-    # The work queues list every open item whatever its date, so the mail list itself has no limit.
-    assert client.get(f"/api/mails?start_date=2000-01-01&end_date={end}").status_code == 200
-    assert client.get("/api/config").json()["max_range_days"] == 90
+    for path in ("/api/overview", "/api/events", "/api/comparisons", "/api/mails"):
+        assert client.get(f"{path}?start_date=2025-01-01&end_date=2026-11-30").status_code == 200, path
+    totals = client.get("/api/overview?start_date=2025-01-01&end_date=2026-11-30").json()["totals"]
+    assert totals["received"] == 1 and totals["sent"] == 1

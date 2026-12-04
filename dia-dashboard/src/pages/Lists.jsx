@@ -89,7 +89,7 @@ export function ServiceNowChecks({ range, setRange }) {
                     <td>{r.label}<div className="muted small">{r.servicenow_column}</div></td>
                     <td className="num">{r.mail_value || <span className="muted">—</span>}</td>
                     <td className="num">{r.servicenow_value || <span className="muted">blank</span>}</td>
-                    <td><StatusBadge tone={r.result === "MATCH" ? "sent" : "mis"}>{r.result === "MATCH" ? "Match" : r.result === "MISSING" ? "Blank in ServiceNow" : "Differs"}</StatusBadge></td>
+                    <td><StatusBadge tone={r.result === "MATCH" ? "sent" : r.result === "MISSING" ? "info" : "mis"}>{r.result === "MATCH" ? "Match" : r.result === "MISSING" ? "Blank in ServiceNow · Lumen value used" : "Differs"}</StatusBadge></td>
                   </tr>
                 ))}
               </tbody>

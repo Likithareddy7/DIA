@@ -155,18 +155,6 @@ export const RANGE_PRESETS = [
   { id: "custom", label: "Custom range…" },
 ];
 
-/** A custom date range may span at most this many days (the backend checks the same limit). */
-export const MAX_RANGE_DAYS = 90;
-
-/** Days from start to end, both included ("2026-01-01", "2026-01-01" -> 1). */
-export function rangeDays(start, end) {
-  const toUtc = (day) => {
-    const [y, m, d] = day.split("-").map(Number);
-    return Date.UTC(y, m - 1, d);
-  };
-  return Math.round((toUtc(end) - toUtc(start)) / 86400000) + 1;
-}
-
 export function presetRange(id) {
   const preset = RANGE_PRESETS.find((p) => p.id === id);
   const end = new Date();
