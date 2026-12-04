@@ -20,7 +20,7 @@ from dia.pipeline import Pipeline
 from dia.processing.routing import classify
 from dia.processing.parse import parse
 from dia.samples import build_catalog, seed_mock_store
-from dia.service import run_pipeline, send_review
+from dia.service import edit_fields, run_pipeline, send_review
 from dia.storage import MailRepository
 from dia.workflow import Workflow
 
@@ -229,16 +229,68 @@ def test_ip_config_creates_missing_sharepoint_row(pipeline_parts, store):
     assert len(created) == 1 and created[0]["IPConfigEmail"] is True
 
 
-def test_ip_config_blank_servicenow_value_fails_as_missing(pipeline_parts, store):
-    catalog, workflow, repository, _ = pipeline_parts
+def test_ip_config_blank_servicenow_value_uses_the_lumen_value(pipeline_parts, store):
+    """Point 7: blank in ServiceNow, present in the Lumen email -> the Lumen value is used and the email is sent."""
+    catalog, workflow, repository, settings = pipeline_parts
     sample = _ip_config_sample(catalog)
     _set_servicenow_value(store, sample.order, "u_m_lan_ipv4", "")
+    _set_servicenow_value(store, sample.order, "u_m_customer_name", "")
+    lan = _ip_rows(sample)["LAN IPv4"]
 
     Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
 
-    record = _record_by_id(repository, f"sample-{sample.number:02d}")
-    assert record.failure_reason.value == "MISSING_FIELD"
-    assert "Customer LAN IPs" in record.failure_detail
+    message_id = f"sample-{sample.number:02d}"
+    record = _record_by_id(repository, message_id)
+    assert record.status is MailStatus.SENT and record.failure_reason is None
+    checks = {check["field"]: check for check in repository.list_checks(message_id)}
+    assert checks["customer_lan_ip"]["result"] == "MISSING" and checks["customer_lan_ip"]["mail_value"] == lan
+    assert checks["customer_name"]["result"] == "MISSING"
+    sent = [p.read_text(encoding="utf-8") for p in settings.outbox_dir.glob("*.json")]
+    assert len(sent) == 1 and lan in sent[0]
+    order = next(r for r in store.collection("servicenow") if r["u_opportunityid"] == sample.order)
+    assert order["u_m_lan_ipv4"] == lan  # written to ServiceNow after sending, as before
+
+
+def test_automatically_sent_email_keeps_the_brightspeed_email_for_the_dashboard(pipeline_parts):
+    """Point 2: a clean email is sent without a person, and the dashboard still shows the Brightspeed email."""
+    catalog, workflow, repository, settings = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
+
+    message_id = f"sample-{sample.number:02d}"
+    detail = TestClient(create_app(settings)).get(f"/api/mails/{message_id}").json()
+    assert detail["status"] == "SENT"
+    assert detail["draft"]["to"] == [f"customer.{sample.order.lower()}@example.com"]
+    assert detail["sent_html"] == detail["draft"]["html"] and "205.171.3.26" in detail["sent_html"]
+    outbox = [p.read_text(encoding="utf-8") for p in settings.outbox_dir.glob("*.json")]
+    assert len(outbox) == 1 and detail["draft"]["subject"] in outbox[0]
+
+
+def test_missing_customer_email_still_shows_the_brightspeed_email(pipeline_parts, store):
+    """Point 2: no customer email in ServiceNow, so nothing is sent, but the Brightspeed email can be previewed.
+    Once ServiceNow has the email, Retry sends it to that address."""
+    catalog, workflow, repository, settings = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    _set_servicenow_value(store, sample.order, "u_contactemail", "")
+
+    Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
+
+    message_id = f"sample-{sample.number:02d}"
+    record = _record_by_id(repository, message_id)
+    assert record.status is MailStatus.FAILED and record.failure_reason is FailureReason.MISSING_FIELD
+    assert record.failure_detail == "No customer notification email in ServiceNow"
+    assert list(settings.outbox_dir.glob("*.json")) == []
+    client = TestClient(create_app(settings))
+    detail = client.get(f"/api/mails/{message_id}").json()
+    assert detail["draft"]["to"] == [] and detail["draft"]["subject"] == f"Brightspeed Order {sample.order} - IP Configuration"
+    assert "205.171.3.26" in detail["draft"]["html"] and sample.customer in detail["draft"]["html"]
+    assert detail["can_approve"] is False and detail["can_retry"] is True
+
+    _set_servicenow_value(store, sample.order, "u_contactemail", "customer@example.com")
+    assert client.post(f"/api/mails/{message_id}/retry").json()["status"] == "SENT"
+    sent = repository.list_sent_emails(message_id)
+    assert len(sent) == 1 and "customer@example.com" in str(sent[0])
+    assert client.get(f"/api/mails/{message_id}").json()["draft"]["to"] == ["customer@example.com"]
 
 
 def test_outbox_holds_one_mail_per_outbound_message(pipeline_parts):
@@ -450,7 +502,7 @@ def test_known_alternative_label_is_read_and_automatically_sent(pipeline_parts):
     assert record.status is MailStatus.SENT
     assert record.failure_reason is None
     payload, _ = repository.get_review(raw.message_id)
-    assert payload["draft"] is None
+    assert sample.location in payload["draft"]["html_body"]  # the email that went out, shown on the dashboard
     sent_files = list(settings.outbox_dir.glob("*.json"))
     assert len(sent_files) == 1 and sample.location in sent_files[0].read_text(encoding="utf-8")
 
@@ -495,9 +547,30 @@ def test_moved_column_is_automatically_sent_after_field_validation(pipeline_part
     assert record.status is MailStatus.SENT and record.failure_reason is None
 
 
-def test_missing_template_column_is_held_even_when_not_required(pipeline_parts):
+def test_blank_service_location_is_filled_by_the_system_and_only_waits_for_approval(pipeline_parts):
     catalog, workflow, repository, _ = pipeline_parts
     sample = _ip_config_sample(catalog)
+    rows = [(label, "" if label == "Service location" else value) for label, value in _ip_rows(sample).items()]
+    raw = _ip_mail(sample, rows, "blank-location")
+    Pipeline(StubSource([raw]), workflow, repository).run()
+    record = repository.get_mail("blank-location")
+    # Filled from the ServiceNow order (street, city, state zip), not by the AI or a reviewer: approve only.
+    assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.SYSTEM_FILLED
+    assert record.failure_detail == "Blank in the email, filled from ServiceNow: service_location"
+    payload, _ = repository.get_review("blank-location")
+    parsed = payload["parsed"]
+    assert parsed["missing"] == [] and parsed["system_fields"] == ["service_location"]
+    assert parsed["fields"]["service_location"] == sample.location
+    assert parsed["sources"]["service_location"] == "ServiceNow order (filled by system)"
+    assert sample.location in payload["draft"]["html_body"]
+    with pytest.raises(ValueError):  # nothing for a reviewer to type: the value came from the system
+        edit_fields(_settings_of(pipeline_parts), repository, "blank-location", {"service_location": "typed by hand"})
+
+
+def test_missing_column_waits_for_a_fix_when_servicenow_has_no_value_either(pipeline_parts, store):
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    _set_servicenow_value(store, sample.order, "u_frm_l_street_address", "")
     rows = [(label, value) for label, value in _ip_rows(sample).items() if label != "Service location"]
     raw = _ip_mail(sample, rows, "no-location")
     Pipeline(StubSource([raw]), workflow, repository).run()
@@ -506,7 +579,40 @@ def test_missing_template_column_is_held_even_when_not_required(pipeline_parts):
     assert record.failure_detail == "missing service_location"
     payload, _ = repository.get_review("no-location")
     assert payload["parsed"]["missing"] == ["service_location"]
+    assert payload["parsed"]["system_fields"] == []
     assert payload["parsed"]["fields"]["service_id"] and payload["parsed"]["order_number"]
+
+
+def test_blank_ip_value_is_filled_from_servicenow_when_it_has_one(pipeline_parts):
+    """Point 7: blank in the Lumen email, present in ServiceNow -> filled from ServiceNow (IP values too)."""
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    lan = _ip_rows(sample)["LAN IPv4"]
+    rows = [(label, value) for label, value in _ip_rows(sample).items() if label != "LAN IPv4"]
+    raw = _ip_mail(sample, rows, "no-lan")
+    Pipeline(StubSource([raw]), workflow, repository).run()
+    record = repository.get_mail("no-lan")
+    assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.SYSTEM_FILLED
+    payload, _ = repository.get_review("no-lan")
+    assert payload["parsed"]["system_fields"] == ["customer_lan_ip"]
+    assert payload["parsed"]["fields"]["customer_lan_ip"] == lan
+    assert lan in payload["draft"]["html_body"]
+
+
+def test_blank_ip_value_waits_for_a_fix_when_servicenow_has_none_either(pipeline_parts, store):
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = _ip_config_sample(catalog)
+    _set_servicenow_value(store, sample.order, "u_m_lan_ipv4", "")
+    rows = [(label, value) for label, value in _ip_rows(sample).items() if label != "LAN IPv4"]
+    raw = _ip_mail(sample, rows, "no-lan")
+    Pipeline(StubSource([raw]), workflow, repository).run()
+    record = repository.get_mail("no-lan")
+    assert record.failure_reason is FailureReason.MISSING_FIELD
+    assert record.failure_detail == "missing customer_lan_ip"
+
+
+def _settings_of(pipeline_parts):
+    return pipeline_parts[3]
 
 
 def test_dashboard_retry_sends_automatically_after_servicenow_is_corrected(pipeline_parts, store):

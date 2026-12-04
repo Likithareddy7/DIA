@@ -1,6 +1,8 @@
 """Compares the values in a routed mail with the ServiceNow order before DIA sends anything.
 
-A mail passes only when every compared value is present in ServiceNow and equal to the mail value.
+A mail passes when no compared value differs from ServiceNow. A value that is blank in ServiceNow does not
+stop it: the Lumen email's value is used (and DIA writes the IP values to ServiceNow after sending).
+The other way round (blank in the email, present in ServiceNow) is filled from ServiceNow: see system_fill.py.
 """
 
 from __future__ import annotations
@@ -55,4 +57,9 @@ def compare_with_order(route: Route, fields: Mapping[str, str], order: Mapping[s
 
 
 def not_matching(checks: Sequence[FieldCheck]) -> list[FieldCheck]:
-    return [check for check in checks if check.result is not CheckResult.MATCH]
+    """The checks that stop the email: values that differ. Blank in ServiceNow stops it only when the email has
+    no value either."""
+    return [
+        check for check in checks
+        if check.result is CheckResult.MISMATCH or (check.result is CheckResult.MISSING and not check.mail_value)
+    ]

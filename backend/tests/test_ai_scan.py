@@ -95,6 +95,16 @@ def _renamed_lan_mail() -> tuple[RawMail, str]:
     return raw, lan
 
 
+def _blank_lan_in_servicenow(store) -> None:
+    """Point 7: a value blank in the email is filled from ServiceNow when ServiceNow has it. These tests are about
+    a LAN value that is nowhere, so blank it in ServiceNow too."""
+    order = _ip_sample().order
+    for row in store.collection("servicenow"):
+        if row["u_opportunityid"] == order:
+            row["u_m_lan_ipv4"] = ""
+    store.save()
+
+
 def _run(settings, store, repository, raw, llm, require_approval=False):
     workflow = Workflow(
         settings,
@@ -122,7 +132,7 @@ def test_renamed_label_is_found_by_ai_and_automatically_sent_after_validation(se
     payload, _ = repository.get_review(raw.message_id)
     assert payload["parsed"]["ai_fields"] == ["customer_lan_ip"]
     assert payload["parsed"]["sources"]["customer_lan_ip"] == NEW_LABEL
-    assert payload["draft"] is None
+    assert lan in payload["draft"]["html_body"]  # the email that went out, shown on the dashboard
     sent = repository.list_sent_emails(raw.message_id)
     assert len(sent) == 1 and lan in repository.get_sent_email(sent[0]["id"])["html"]
     assert "customer_lan_ip" in llm.prompts[0] and NEW_LABEL in llm.prompts[0]
@@ -204,6 +214,7 @@ def test_model_error_on_a_normal_mail_falls_back_to_the_rules(settings, store, r
 
 def test_value_that_is_not_in_the_email_is_thrown_away(settings, store, repository):
     raw, _ = _renamed_lan_mail()
+    _blank_lan_in_servicenow(store)
     llm = FakeLlm(_answer(customer_lan_ip=("10.99.0.0/24", NEW_LABEL)))
     record = _run(settings, store, repository, raw, llm)
 
@@ -218,6 +229,7 @@ def test_value_in_the_wrong_format_is_thrown_away(settings, store, repository):
     html = re.sub(r"<td>LAN IPv4</td><td>[^<]*</td>", f"<td>{NEW_LABEL}</td><td>To be advised</td>", sample.html)
     raw = RawMail("tba", sample.subject, sample.sender, datetime(2026, 11, 23, 9, 0), ("dia-inbox@dia.local",),
                   body_text=sample.text, body_html=html)
+    _blank_lan_in_servicenow(store)
     record = _run(settings, store, repository, raw, FakeLlm(_answer(customer_lan_ip=("To be advised", NEW_LABEL))))
     assert record.failure_reason is FailureReason.MISSING_FIELD
     payload, _ = repository.get_review(raw.message_id)
@@ -235,6 +247,7 @@ def test_invented_label_is_dropped_but_the_value_is_kept(settings, store, reposi
 
 def test_model_error_leaves_the_mail_for_a_reviewer(settings, store, repository):
     raw, _ = _renamed_lan_mail()
+    _blank_lan_in_servicenow(store)
     record = _run(settings, store, repository, raw, FakeLlm(httpx.ConnectError("refused")))
     assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.MISSING_FIELD
     payload, _ = repository.get_review(raw.message_id)

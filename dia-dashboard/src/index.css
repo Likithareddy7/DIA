@@ -158,7 +158,15 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 .dot.off { background: #9ca3af; }
 .bad-text { color: var(--danger); }
 .push-right { margin-left: auto; }
-.metric-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.metric-cards { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+/* Not sent box: the two groups it is made of. */
+.split-amber { color: var(--amber); font-weight: 600; }
+.split-red { color: var(--red); font-weight: 600; }
+/* By template: counts that open their emails. */
+.count-link { background: none; border: 0; padding: 2px 6px; margin: -2px -6px; font: inherit; color: var(--accent);
+  cursor: pointer; text-decoration: underline; text-underline-offset: 3px; border-radius: 6px; }
+.count-link:hover { background: var(--accent-soft); color: var(--accent-dark); }
+#dashboard-emails { scroll-margin-top: 16px; }
 .metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 .metric-value { font-size: 26px; font-weight: 700; margin-top: 6px; }
 .metric-value.green { color: var(--green); }
@@ -224,7 +232,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--
 .toast { display: flex; align-items: center; gap: 10px; background: #111827; color: #fff; border-radius: 10px; padding: 12px 16px; font-size: 14px; box-shadow: 0 8px 24px rgba(17, 24, 39, 0.2); max-width: 440px; }
 
 /* --- Narrow screens: the menu stacks above the content --- */
-@media (max-width: 1100px) {
+@media (max-width: 1350px) {
   .metric-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {

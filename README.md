@@ -140,13 +140,13 @@ npm install
 npm run dev
 ```
 
-The dashboard runs on http://localhost:5173. Vite proxies `/api` to the backend on port 8000, so start `python -m dia serve` first. It opens on the **last 30 days**; the date range (Today, Last 7 days, Last 30 days, Custom) drives the totals, panels and email table.
+The dashboard (**DIA Customer Emails**) runs on http://localhost:5173. Vite proxies `/api` to the backend on port 8000, so start `python -m dia serve` first. It opens on the **last 30 days**; the date range (Today, Last 7 days, Last 30 days, Custom) drives the totals, panels and email table.
 
 Code layout (`dia-dashboard\src`): `pages\` holds the screens, `components\` the shared pieces ported from the AegisQA frontend (Sidebar, StatusBadge, ConfirmModal, ToastProvider, Skeleton, EmptyState, Stepper), `lib\format.js` all labels and status wording, `api.js` the backend calls. Colours are CSS variables at the top of `index.css` (Brightspeed yellow sidebar, yellow buttons, orange accents; set `--sidebar-bg` to switch the sidebar to orange). The sidebar shows the Brightspeed logo (`public\brightspeed-logo.png`) on a white panel, and the browser tab uses its mark (`public\brightspeed-mark.png`).
 
 | Page | What it shows |
 |---|---|
-| **Dashboard** | System status, 5 totals, why emails needed attention, counts by template, and the email table (search, status, template filters, 25 rows per page, CSV export). **Run now** delivers any new Lumen emails waiting in `data\mail_queue` to the inbox, then fetches and processes every new mail (see below). |
+| **Dashboard** | System status, 6 totals (Received, Sent to customer, **Not sent** split into pending review and fallout, Pending review, Fallouts, Skipped), why emails needed attention, counts by template (click a number: one email opens directly, several filter the email table to exactly those emails), and the email table (search, status, template filters, 25 rows per page, CSV export). **Run now** delivers any new Lumen emails waiting in `data\mail_queue` to the inbox, then fetches and processes every new mail (see below). |
 | **Review queue** | Every open item whatever its date: emails ready to approve, emails waiting for a value to be fixed, mismatches and other failures. |
 | **Fallouts** | Open "order not found in ServiceNow" emails. |
 | **Sent emails** | Finished workflows in the date range. |
@@ -162,7 +162,7 @@ Code layout (`dia-dashboard\src`): `pages\` holds the screens, `components\` the
 
 1. Put Lumen emails as `.html` files in `data\mail_queue` (same format as `python -m dia send-html`; `<meta name="dia-sender">` and `<meta name="dia-subject">` set the headers).
 2. Click **Run now**. DIA sends those files to the MailDev inbox (as if Lumen sent them; each file moves to `data\mail_queue\sent`), then reads every new mail and runs the workflow.
-3. Fallout alerts go out at once; customer emails wait in the Review queue. With `maildev.send_outbound: true` (the default in `config\dia_config.yaml`), every email DIA sends also shows in MailDev at http://localhost:1080. MailDev keeps them locally; nothing reaches a real mailbox, and all configured recipients are dummy `@example.com` addresses.
+3. Fallout alerts go out at once, and so do clean customer emails; the customer emails that need a person wait in the Review queue (see "Review gate and fixes"). With `maildev.send_outbound: true` (the default in `config\dia_config.yaml`), every email DIA sends also shows in MailDev at http://localhost:1080. MailDev keeps them locally; nothing reaches a real mailbox, and all configured recipients are dummy `@example.com` addresses.
 
 ### Checking the ServiceNow update
 
@@ -174,8 +174,13 @@ When a customer email is sent, DIA writes the order notes (`u_m_order_notes`, co
 
 ### Review gate and fixes
 
+Settings: the `review` section of `config\dia_config.yaml` (email levels).
+
 - **Successful customer emails send automatically.** `python -m dia run` and **Run now** send when all needed values are present, match ServiceNow, and the SharePoint duplicate flag is clear. ServiceNow and SharePoint are updated after delivery. **Approve & send** remains available for items intentionally held in review.
-- **Missing or malformed values go to review, not to FAILED.** A missing required column, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason. The reviewer enters the value (from the order form or Lumen) and saves; after validation and successful ServiceNow/duplicate checks, DIA sends it automatically. Nothing is guessed.
+- **Blank values are filled by the system from ServiceNow.** When a value is blank or missing in the Lumen email and the ServiceNow order form has it, DIA fills it (not the AI, not the reviewer) and the email waits only for approval (`SYSTEM_FILLED`, "Filled from ServiceNow · approve only"; the field is marked "Filled by system" and cannot be edited). Sources: Service location = `u_frm_l_street_address`, `u_frm_l_city`, `u_frm_l_state_or_province` `u_frm_l_zip_or_postal_code` (as the flow builds `GET_SITE_ADDRESS`); Service ID = `u_ln_serviceid`; Customer name = `u_frm_o_customer_name` (else `u_m_customer_name`); Product, IP version and the IP values = the columns DIA compares (`u_m_product_id`, `u_m_ip_version`, `u_m_wan_ipv4`, `u_m_cust_peer_ipv4`, `u_lumen_peer_ipv4`, `u_m_lan_ipv4`). Code: `backend\src\dia\processing\system_fill.py`.
+- **Blank in ServiceNow, present in the Lumen email: the Lumen value is used.** A compared value that is blank in ServiceNow does not stop the email (the ServiceNow comparison shows "Blank in ServiceNow · Lumen value used"); after sending, DIA writes the IP values to ServiceNow as usual. Only a value that differs from ServiceNow stops it. Code: `backend\src\dia\processing\compare.py`.
+- **Missing or malformed values go to review, not to FAILED.** A missing required column, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason (a blank value the ServiceNow order form has is filled by the system instead, see above). The reviewer enters the value (from the order form or Lumen) and saves; after validation and successful ServiceNow/duplicate checks, DIA sends it automatically. Nothing is guessed.
+- **Higher-level emails make lower-level ones unnecessary.** Levels per order (`review.email_levels`): 1 Order Confirmation; 2 Customer Commit Date, IP Config, FOC, Technician Dispatch; 3 Connection Notice. If a higher-level email was already sent for the order (its SharePoint flag is set), a lower-level email is not sent: status Skipped, reason `SUPERSEDED` ("Connection Notice already sent for this order, so the IP Config email is not needed"). Emails of the same level are all sent. The check runs again at Approve & send, so an email waiting in the queue is not sent once a higher-level one went out.
 - **Fallout alerts go out at once.** When the order is not in ServiceNow, the internal fallout alert is sent immediately (it does not wait for approval) and the email is `FAILED` / `ORDER_NOT_FOUND`. After the order form is fixed, **Retry** runs the workflow again; if all checks pass, the customer email sends automatically. A retry never sends the alert a second time.
 - **Retry** is also allowed for mismatches. It stays blocked for `STORE_ERROR` and `SEND_ERROR`, which may have partly completed; close those with a note instead.
 - **SharePoint row:** every customer template now finds or creates the order's tracking row (before, only IP Config created it, so other templates failed on a new order).
@@ -201,7 +206,9 @@ Each email is then checked against the expected Lumen layout for its template
 | Every column, expected labels and order | Automatically sent after normal validation |
 | A label in a different case (`Order Number` for `Order number`) or a known alternative (`Address ID`) | Automatically sent after normal validation |
 | Columns in a different order | Automatically sent after normal validation |
-| A column the template needs is missing (e.g. Service location in IP Config) | Pending review · Missing column: Service location |
+| A column the template needs is blank or missing and the ServiceNow order has it (e.g. Service location) | Pending review · Filled from ServiceNow · approve only |
+| A column the template needs is missing and ServiceNow does not have it either | Pending review · Missing column: … |
+| A value is blank in ServiceNow but present in the Lumen email | Lumen value used; automatically sent after normal validation |
 | Value found only by the AI | Automatically sent after format, ServiceNow, and duplicate checks pass |
 | AI and rules read different values | Pending review · AI read a different value |
 

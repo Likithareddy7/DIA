@@ -63,6 +63,18 @@ ai:
   timeout_seconds: 60
   max_email_chars: 6000
 
+# Customer email rules.
+review:
+  # Email levels per order. Once a higher-level email was sent for an order, lower-level emails are not sent
+  # (status Skipped, reason "superseded"). Same level = both are needed. Remove to use these defaults.
+  email_levels:
+    ORDER_CONFIRMATION: 1     # order received
+    CUSTOMER_COMMIT_DATE: 2   # design, build & test
+    IP_CONFIG: 2
+    FOC: 2
+    TECHNICAL_DISPATCH: 2
+    CONNECTION_NOTICE: 3      # order activated
+
 # Templates DIA processes. Demo: IP Config only. Other Lumen emails are ignored (not stored, not answered),
 # and the dashboard shows only these templates. Remove the list (or leave it empty) to process every template:
 #   ORDER_CONFIRMATION, CUSTOMER_COMMIT_DATE, IP_CONFIG, FOC, TECHNICAL_DISPATCH, CONNECTION_NOTICE,

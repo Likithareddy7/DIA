@@ -50,6 +50,15 @@ class AiSettings:
 
 
 @dataclass(frozen=True)
+class ReviewSettings:
+    """Customer email rules (config section `review`)."""
+
+    # (route name, level) pairs. Once a higher-level email went out for an order, lower-level emails are not sent.
+    # Empty = the default levels in workflow.DEFAULT_EMAIL_LEVELS.
+    email_levels: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True)
 class Settings:
     database_path: Path
     outbox_dir: Path
@@ -66,6 +75,7 @@ class Settings:
     ai: AiSettings = AiSettings()
     # Templates (route names, e.g. "IP_CONFIG") DIA processes. Empty = all. Other Lumen emails are ignored.
     enabled_templates: tuple[str, ...] = ()
+    review: ReviewSettings = ReviewSettings()
 
 
 def _resolve(path_value: str) -> Path:
@@ -79,6 +89,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
     notifications = raw["notifications"]
     integrations = raw["integrations"]
     ai = raw.get("ai") or {}
+    review = raw.get("review") or {}
     return Settings(
         database_path=_resolve(app["database_path"]),
         outbox_dir=_resolve(app["outbox_dir"]),
@@ -113,6 +124,11 @@ def _parse(raw: dict[str, Any]) -> Settings:
             max_email_chars=int(ai.get("max_email_chars", 6000)),
         ),
         enabled_templates=tuple(str(name).strip().upper() for name in (raw.get("enabled_templates") or ())),
+        review=ReviewSettings(
+            email_levels=tuple(
+                (str(name).strip().upper(), int(level)) for name, level in (review.get("email_levels") or {}).items()
+            ),
+        ),
     )
 
 

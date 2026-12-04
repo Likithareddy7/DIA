@@ -19,6 +19,8 @@ def outcome_event(record: MailRecord) -> tuple[str, str | None, str | None]:
     if status is MailStatus.NOT_MATCHED:
         return "SKIPPED", "NOT_DIA", "Did not match a DIA sender and subject rule"
     if status is MailStatus.CANCELLED:
+        if record.failure_reason is FailureReason.SUPERSEDED:
+            return "SKIPPED", reason, record.failure_detail
         return "SKIPPED", "ALREADY_SENT", "Already sent for this order (SharePoint flag is set)"
     if status is MailStatus.PENDING:
         if reason:

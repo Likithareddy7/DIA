@@ -50,6 +50,7 @@ export const REASON_LABELS = {
   FIELD_MISMATCH: { label: "Value differs from ServiceNow", hint: "The email and the order form disagree", tone: "mis" },
   SEND_ERROR: { label: "Email could not be sent", hint: "Delivery failed; check the mail connection", tone: "fall" },
   STORE_ERROR: { label: "ServiceNow or SharePoint update failed", hint: "The system was unreachable or rejected the update", tone: "fall" },
+  SYSTEM_FILLED: { label: "Blank value filled from ServiceNow", hint: "DIA took the value from the order form; a reviewer only approves", tone: "pend" },
 };
 
 const fieldsFromDetail = (detail) =>
@@ -81,6 +82,8 @@ export function describeMail(mail) {
       if (reason === "AI_MISMATCH")
         return { label: "Pending review", tone: "pend", reason: `AI read a different value: ${fieldsFromDetail((mail.failure_detail || "").replace(/^.*?:\s*/, ""))}` };
       if (reason === "LAYOUT_CHANGED") return { label: "Pending review", tone: "pend", reason: `Column label change: ${layoutKinds(mail.failure_detail)}` };
+      if (reason === "SYSTEM_FILLED")
+        return { label: "Pending review", tone: "pend", reason: `Filled from ServiceNow: ${fieldsFromDetail((mail.failure_detail || "").replace(/^.*?:\s*/, ""))} · approve only` };
       return { label: "Pending review", tone: "pend", reason: "Email ready · waiting for approval" };
     case "FAILED":
       if (reason === "ORDER_NOT_FOUND") return { label: "Fallout", tone: "fall", reason: "Order not found in ServiceNow · support alerted" };
@@ -88,6 +91,7 @@ export function describeMail(mail) {
         return { label: "Mismatch", tone: "mis", reason: humanize(mail.failure_detail) || "Email and ServiceNow disagree" };
       return { label: "Failed", tone: "fall", reason: humanize(mail.failure_detail) || REASON_LABELS[reason]?.label || "Failed" };
     case "CANCELLED":
+      if (reason === "SUPERSEDED") return { label: "Skipped", tone: "skip", reason: mail.failure_detail || "A higher-level email was already sent" };
       return { label: "Skipped", tone: "skip", reason: "Already sent for this order" };
     case "NOT_MATCHED":
       return { label: "Skipped", tone: "skip", reason: "Not a DIA email (sender / subject)" };

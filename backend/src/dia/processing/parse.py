@@ -65,6 +65,7 @@ class PartialParse:
     ai_fields: list[str] = field(default_factory=list)  # values found by the AI scan, not by the label rules
     layout: list[str] = field(default_factory=list)  # column label case / name / position changes (layout.py)
     ai_disagree: dict[str, str] = field(default_factory=dict)  # field -> the AI's different value
+    system_fields: list[str] = field(default_factory=list)  # blank in the email, filled from ServiceNow (system_fill.py)
 
 
 def is_valid_ip_value(value: str) -> bool:

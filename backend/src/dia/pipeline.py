@@ -14,6 +14,7 @@ from dia.history import record_outcome, record_snow_updates
 from dia.processing.fields import FieldError
 from dia.processing.ai_extract import AI_ROUTES, TEMPLATE_FIELDS, AiFieldFinder, AiResult
 from dia.processing.parse import PartialParse, check_fields, check_value, parse, parse_partial, to_parsed
+from dia.processing.system_fill import SYSTEM_FILLABLE, fill_from_order
 from dia.processing.routing import classify
 from dia.sources.base import MailSource
 from dia.storage import MailRepository
@@ -115,15 +116,20 @@ class Pipeline:
         parsed = None
         partial: PartialParse | None = None
         ai_result: AiResult | None = None
+        order: dict[str, Any] | None = None
+        flags = review_flags(None)
         try:
             if route is Route.SALESFORCE_FALLOUT:
                 parsed = parse(raw, route)
             else:
                 partial = parse_partial(raw, route)
                 ai_result = self._ai_scan(raw, route, partial)
+                order = self._system_fill(route, partial)
                 parsed = to_parsed(partial)
+            # AI-found values and column label / position changes are sent once the normal checks pass.
+            # An AI/rule disagreement, or a value the system filled from ServiceNow, waits for a reviewer.
             flags = review_flags(partial)
-            outcome: Outcome = self._workflow.handle(raw, parsed, hold_for_review=needs_review(flags))
+            outcome: Outcome = self._workflow.handle(raw, parsed, hold_for_review=needs_review(flags), order=order)
             outcome = mark_review_outcome(outcome, flags)
         except FieldError as exc:
             if partial is not None:
@@ -190,6 +196,20 @@ class Pipeline:
         partial.missing, partial.invalid = check_fields(route, partial.order_number, partial.fields)
         return result
 
+    def _system_fill(self, route: Route, partial: PartialParse) -> dict[str, Any] | None:
+        """Fill values that are blank in the email from the ServiceNow order (the system does it, not the AI or
+        a reviewer; see system_fill.py). Runs after the AI scan, so a value the email has under another label
+        is still read from the email. Returns the order when it was looked up, so it is not read twice."""
+        if not partial.order_number or not any(name in SYSTEM_FILLABLE for name in partial.missing):
+            return None
+        order = self._workflow.find_order(partial.order_number)
+        if order is None:
+            return None  # no order: the mail waits for a fix, as before
+        partial.system_fields = fill_from_order(partial.fields, partial.sources, partial.missing, order)
+        if partial.system_fields:
+            partial.missing, partial.invalid = check_fields(route, partial.order_number, partial.fields)
+        return order
+
 
 def _same(a: str, b: str) -> bool:
     return " ".join(a.split()).lower() == " ".join(b.split()).lower()
@@ -198,31 +218,36 @@ def _same(a: str, b: str) -> bool:
 def review_flags(source: PartialParse | dict[str, Any] | None) -> dict[str, Any]:
     """Return AI/layout metadata used to decide whether an unresolved disagreement needs review."""
     if source is None:
-        return {"ai_fields": [], "ai_disagree": {}, "layout": []}
+        return {"ai_fields": [], "ai_disagree": {}, "layout": [], "system_fields": []}
     if isinstance(source, PartialParse):
         return {"ai_fields": list(source.ai_fields), "ai_disagree": dict(source.ai_disagree),
-                "layout": list(source.layout)}
+                "layout": list(source.layout), "system_fields": list(source.system_fields)}
     return {"ai_fields": list(source.get("ai_fields") or []), "ai_disagree": dict(source.get("ai_disagree") or {}),
-            "layout": list(source.get("layout") or [])}
+            "layout": list(source.get("layout") or []), "system_fields": list(source.get("system_fields") or [])}
 
 
 def needs_review(flags: dict[str, Any]) -> bool:
     # AI-found fields and layout variations are safe to automate after normal validation.
     # A disagreement between two extracted values still needs a person to resolve it.
-    return bool(flags["ai_disagree"])
+    # A value the system filled from ServiceNow (blank in the email) only needs a person to approve it.
+    return bool(flags["ai_disagree"] or flags.get("system_fields"))
 
 
 def mark_review_outcome(outcome: Outcome, flags: dict[str, Any]) -> Outcome:
     """Name why a mail that is otherwise ready for approval is held.
 
-    Only unresolved AI/rule disagreements require review here. AI-found values and layout changes are
-    allowed through when the normal field and ServiceNow checks succeed.
+    Only unresolved AI/rule disagreements (AI_MISMATCH) and values the system filled from ServiceNow
+    (SYSTEM_FILLED: approve only) require review here. AI-found values and layout changes are allowed
+    through when the normal field and ServiceNow checks succeed.
     """
     if not (outcome.status is MailStatus.PENDING and outcome.draft is not None and outcome.failure_reason is None):
         return outcome
     if flags["ai_disagree"]:
         return replace(outcome, failure_reason=FailureReason.AI_MISMATCH,
                        failure_detail="AI read a different value for: " + ", ".join(flags["ai_disagree"]))
+    if flags.get("system_fields"):
+        return replace(outcome, failure_reason=FailureReason.SYSTEM_FILLED,
+                       failure_detail="Blank in the email, filled from ServiceNow: " + ", ".join(flags["system_fields"]))
     return outcome
 
 
@@ -241,6 +266,7 @@ def parsed_payload(
             "ai_fields": partial.ai_fields,
             "ai_disagree": partial.ai_disagree,
             "layout": partial.layout,
+            "system_fields": partial.system_fields,
             "ai": None if ai is None else {
                 "model": ai.model,
                 "error": ai.error,

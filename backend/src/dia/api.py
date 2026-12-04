@@ -110,6 +110,8 @@ def _mail_json(
         and record.failure_reason in (FailureReason.LABEL_CHANGED, FailureReason.AI_MISMATCH),
         "layout_changes": parsed.get("layout") or [],
         "ai_disagree": parsed.get("ai_disagree") or {},
+        # Blank in the Lumen email, filled from the ServiceNow order by DIA: the reviewer only approves.
+        "system_fields": parsed.get("system_fields") or [],
         "has_draft": bool(draft),
         "can_approve": record.status is MailStatus.PENDING and bool(draft),
         "servicenow_updated_at": (repository.last_event(record.message_id, SERVICENOW_UPDATED) or {}).get("at"),
@@ -305,7 +307,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/api/pipeline/run")
     def run() -> dict[str, object]:
-        """Run now: deliver new Lumen emails waiting in data/mail_queue to the inbox, then fetch and process."""
+        """Run now: deliver new Lumen emails waiting in data/mail_queue to the inbox, then fetch and process.
+
+        Emails that pass every check are sent at once; the others wait in the review queue."""
         settings.html_mail_dir.mkdir(parents=True, exist_ok=True)
         try:
             delivered = send_html_files(settings, settings.html_mail_dir)
