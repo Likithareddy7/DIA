@@ -169,4 +169,4 @@ def to_parsed(partial: PartialParse) -> ParsedMail:
             f"not a valid IP address or network: {', '.join(partial.invalid)}",
             tuple(partial.invalid),
         )
-    return ParsedMail(partial.route, partial.order_number, partial.fields)
+    return ParsedMail(partial.route, partial.order_number, partial.fields, tuple(partial.system_fields))

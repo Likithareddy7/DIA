@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -22,7 +23,7 @@ from dia.processing.parse import parse
 from dia.samples import build_catalog, seed_mock_store
 from dia.service import edit_fields, run_pipeline, send_review
 from dia.storage import MailRepository
-from dia.workflow import Workflow
+from dia.workflow import Workflow, ORDER_NOTE_LABELS, order_note, used_lumen_value
 
 
 class StubSource:
@@ -120,7 +121,10 @@ def test_order_notes_are_mirrored_to_work_notes(pipeline_parts, store):
     noted = [r for r in store.collection("servicenow") if r.get("u_m_order_notes")]
     assert noted
     for row in noted:
-        assert row["u_work_notes"] == row["u_m_order_notes"]
+        if " sent to the customer" in row["u_m_order_notes"]:
+            assert "notification sent to the Customer" in row["u_work_notes"]
+        else:
+            assert row["u_work_notes"] == row["u_m_order_notes"]
 
 
 def test_reset_does_not_clear_records_when_live_credentials_are_missing(settings, monkeypatch):
@@ -342,6 +346,22 @@ def test_dashboard_review_requires_approval_before_send(pipeline_parts, store):
     assert client.post(f"/api/mails/{message_id}/send").status_code == 409
 
 
+def test_order_notes_fit_servicenow_limit_and_mark_system_sends():
+    for route in ORDER_NOTE_LABELS:
+        normal = order_note(route, by_system=False)
+        system = order_note(route, by_system=True)
+        assert len(system) <= 40, system
+        assert normal.endswith(" sent to the customer")
+        assert system.endswith(" sent to the customer by system")
+
+
+def test_blank_servicenow_value_filled_from_lumen_counts_as_system_sent():
+    filled = SimpleNamespace(mail_value="198.51.100.70", servicenow_value="")
+    agreed = SimpleNamespace(mail_value="198.51.100.70", servicenow_value="198.51.100.70")
+    assert used_lumen_value([agreed, filled])
+    assert not used_lumen_value([agreed])
+
+
 def test_send_logs_the_servicenow_update_and_the_panel_reads_it_back(pipeline_parts, store):
     catalog, _, repository, settings = pipeline_parts
     sample = next(s for s in catalog if s.family == "order_confirmation" and s.variant == 1)
@@ -362,12 +382,13 @@ def test_send_logs_the_servicenow_update_and_the_panel_reads_it_back(pipeline_pa
 
     events = [e for e in repository.list_events(message_id) if e["kind"] == "SERVICENOW_UPDATED"]
     assert len(events) == 1
-    assert events[0]["detail"].startswith("Order Confirmation notification sent to the Customer on ")
+    assert events[0]["detail"] == "Ord Conf sent to the customer"
     after = client.get(f"/api/mails/{message_id}/servicenow").json()
     assert after["dia_update"]["note"] == events[0]["detail"]
     assert after["note_matches"] is True
     fields = {f["name"]: f["value"] for f in after["fields"]}
-    assert fields["u_m_order_notes"] == events[0]["detail"] == fields["u_work_notes"]
+    assert fields["u_m_order_notes"] == events[0]["detail"] == "Ord Conf sent to the customer"
+    assert fields["u_work_notes"].startswith("Order Confirmation notification sent to the Customer on ")
     assert fields["u_m_order_confirmation_date"]
     assert after["link"] is None  # mock mode: no portal to link to
     assert client.get(f"/api/mails/{message_id}").json()["servicenow_updated_at"] == events[0]["at"]

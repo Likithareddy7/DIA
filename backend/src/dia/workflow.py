@@ -6,7 +6,7 @@ send the mail, update ServiceNow, then set the SharePoint flag.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -14,6 +14,7 @@ from typing import Any
 from dia.config import Settings
 from dia.delivery import Delivery, OutboundMail
 from dia.domain import CheckResult, FailureReason, FieldCheck, MailStatus, ParsedMail, RawMail, Route
+from dia.history import SYSTEM_SENT
 from dia.integrations.servicenow import ServiceNowClient
 from dia.integrations.sharepoint import SharePointClient
 from dia.processing.compare import IP_CONFIG_FIELDS, compare_with_order, not_matching
@@ -80,6 +81,26 @@ CUSTOMER_EMAIL_FIELD = "u_contactemail"
 SALES_CONTACT_FIELD = "u_brspsalescontactemail"
 ORDER_NOTES_FIELD = "u_m_order_notes"
 WORK_NOTES_FIELD = "u_work_notes"
+# ServiceNow cuts Order notes at 40 characters, so each note is a short label plus "sent to the customer".
+# The label is at most 9 characters, so the "... by system" form still fits in 40.
+ORDER_NOTE_LABELS: dict[Route, str] = {
+    Route.ORDER_CONFIRMATION: "Ord Conf",
+    Route.CUSTOMER_COMMIT_DATE: "CCD",
+    Route.IP_CONFIG: "IP Config",
+    Route.FOC: "FOC",
+    Route.TECHNICAL_DISPATCH: "Tech Disp",
+    Route.CONNECTION_NOTICE: "Ord Compl",
+}
+
+
+def order_note(route: Route, by_system: bool) -> str:
+    suffix = " sent to the customer by system" if by_system else " sent to the customer"
+    return ORDER_NOTE_LABELS[route] + suffix
+
+
+def used_lumen_value(checks: Iterable[FieldCheck]) -> bool:
+    """True when a value blank in ServiceNow was filled from the Lumen email (see processing/compare.py)."""
+    return any(check.mail_value and not check.servicenow_value for check in checks)
 CARE_RESPONSE_SENDER = "careresponserouting@lumen.com"
 EXTERNAL_CCD_PREFIX = "[external] customer commit date"
 # Brightspeed DNS resolvers that every IP Config mail advertises (not read from ServiceNow).
@@ -356,8 +377,9 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.SEND_ERROR, f"Mail not delivered: {exc}")
 
+        by_system = bool(parsed.system_fields) or used_lumen_value(checks)
         try:
-            self._patch(order, self._snow_fields(route, parsed, now, care_response))
+            self._patch(order, self._snow_fields(route, parsed, now, care_response, by_system))
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"Mail sent but ServiceNow update failed: {exc}")
         try:
@@ -365,7 +387,8 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"Mail sent but SharePoint flag not set: {exc}")
         # Keep the email that went out, so the dashboard shows it (also when it was sent automatically).
-        return Outcome(MailStatus.SENT, checks=tuple(checks), draft=outbound)
+        return Outcome(MailStatus.SENT, checks=tuple(checks), draft=outbound,
+                       failure_detail=SYSTEM_SENT if by_system else None)
 
     def _superseded_by(self, route: Route, row: dict[str, Any]) -> Route | None:
         """The highest-level email already sent for the order that is above this route's level, or None."""
@@ -417,20 +440,23 @@ class Workflow:
             }
         raise ValueError(f"no template context for {route}")
 
-    def _snow_fields(self, route: Route, parsed: ParsedMail, now: datetime, care_response: bool) -> dict[str, str]:
+    def _snow_fields(self, route: Route, parsed: ParsedMail, now: datetime, care_response: bool,
+                     by_system: bool) -> dict[str, str]:
         f = parsed.fields
-        stamp = format_for_display(now)
         if route is Route.ORDER_CONFIRMATION:
             return {
                 "u_m_order_confirmation_date": _snow(now),
-                "u_m_order_notes": f"Order Confirmation notification sent to the Customer on {stamp}",
+                "u_m_order_notes": order_note(route, by_system),
+                WORK_NOTES_FIELD: f"Order Confirmation notification sent to the Customer on {format_for_display(now)}",
             }
         if route is Route.CUSTOMER_COMMIT_DATE:
             ccd = self._date(parsed, "customer_commit_date")
             return {
                 "u_m_cust_commit_date": _snow(ccd),
-                "u_m_order_notes": (
-                    f"CCD notification sent to the Customer with Commit Date of {format_for_display(ccd)} on {stamp}"
+                "u_m_order_notes": order_note(route, by_system),
+                WORK_NOTES_FIELD: (
+                    f"CCD notification sent to the Customer with Commit Date of {format_for_display(ccd)} "
+                    f"on {format_for_display(now)}"
                 ),
             }
         if route is Route.IP_CONFIG:
@@ -438,8 +464,9 @@ class Workflow:
             return ips | {
                 "u_m_ip_version": IP_CONFIG_IP_VERSION,
                 "u_m_ip_config_date": _snow(now),
-                "u_m_order_notes": (
-                    f"IP Configuration notification sent to the Customer on {stamp} with "
+                "u_m_order_notes": order_note(route, by_system),
+                WORK_NOTES_FIELD: (
+                    f"IP Configuration notification sent to the Customer on {format_for_display(now)} with "
                     f"WAN IPs {f.get('wan_ip', '')}, Customer WAN IP {f.get('customer_wan_ip', '')}, "
                     f"Customer Gateway IP {f.get('customer_gateway_ip', '')}, "
                     f"Customer LAN IPs {f.get('customer_lan_ip', '')}"
@@ -449,21 +476,27 @@ class Workflow:
             foc = self._date(parsed, "dispatch_by_date")
             return {
                 "u_m_foc_date": _snow(foc),
-                "u_m_order_notes": (
-                    f"FOC notification sent to the Customer with FOC Date of {format_for_display(foc)}, sent on {stamp}"
+                "u_m_order_notes": order_note(route, by_system),
+                WORK_NOTES_FIELD: (
+                    f"FOC notification sent to the Customer with FOC Date of {format_for_display(foc)}, "
+                    f"sent on {format_for_display(now)}"
                 ),
             }
         if route is Route.TECHNICAL_DISPATCH:
             if care_response:
                 note = "Automation update for Technician Date from Customer Care Reporting notification"
-            else:
-                note = f"Technician Dispatch notification sent to the Customer on {stamp}"
-            return {"u_m_tech_dispatch_date": _snow(now), "u_m_order_notes": note}
+                return {"u_m_tech_dispatch_date": _snow(now), "u_m_order_notes": note}
+            return {
+                "u_m_tech_dispatch_date": _snow(now),
+                "u_m_order_notes": order_note(route, by_system),
+                WORK_NOTES_FIELD: f"Technician Dispatch notification sent to the Customer on {format_for_display(now)}",
+            }
         if route is Route.CONNECTION_NOTICE:
             commencement = self._date(parsed, "service_commencement_date")
             return {
                 "u_m_completion_date": _snow(commencement),
-                "u_m_order_notes": f"Order Completion notification sent to the Customer on {stamp}",
+                "u_m_order_notes": order_note(route, by_system),
+                WORK_NOTES_FIELD: f"Order Completion notification sent to the Customer on {format_for_display(now)}",
                 "u_s_rcrd_proc_status": "1",
             }
         raise ValueError(f"no ServiceNow fields for {route}")
@@ -473,7 +506,7 @@ class Workflow:
         return parse_datetime(parsed.fields[name], name)
 
     def _patch(self, order: dict[str, Any], fields: dict[str, str]) -> None:
-        if ORDER_NOTES_FIELD in fields:
+        if ORDER_NOTES_FIELD in fields and WORK_NOTES_FIELD not in fields:
             fields = fields | {WORK_NOTES_FIELD: fields[ORDER_NOTES_FIELD]}
         self._snow.patch(order["sys_id"], fields)
         self._snow_updates.append({

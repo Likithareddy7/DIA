@@ -296,7 +296,7 @@ function TemplateData({ mail, refresh }) {
     if (aiFields.has(name)) return <StatusBadge tone="info"><SparkIcon size={12} /> Found by AI · check</StatusBadge>;
     if (name in aiDisagree) return <StatusBadge tone="pend"><SparkIcon size={12} /> AI read “{aiDisagree[name]}”</StatusBadge>;
     if (parsed.sources?.[name] === "Entered by reviewer") return <StatusBadge tone="info">Entered by reviewer</StatusBadge>;
-    if (systemFields.has(name)) return <StatusBadge tone="info">Filled by system · approve</StatusBadge>;
+    if (systemFields.has(name)) return <StatusBadge tone="info">Filled by system </StatusBadge>;
     return <StatusBadge tone="sent">Filled</StatusBadge>;
   }
 

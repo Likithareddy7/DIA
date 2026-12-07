@@ -30,8 +30,13 @@ def outcome_event(record: MailRecord) -> tuple[str, str | None, str | None]:
         kind = "FALLOUT" if record.failure_reason is FailureReason.ORDER_NOT_FOUND else "PROBLEM"
         return kind, reason, record.failure_detail
     if status is MailStatus.SENT:
+        if record.failure_detail == SYSTEM_SENT:
+            return "COMPLETED", None, "Workflow finished: system sent and updated"
         return "COMPLETED", None, "Workflow finished: mail sent (where the template sends one) and systems updated"
     return status.value, reason, record.failure_detail
+
+
+SYSTEM_SENT = "Sent by system: values filled from ServiceNow"
 
 
 SERVICENOW_UPDATED = "SERVICENOW_UPDATED"

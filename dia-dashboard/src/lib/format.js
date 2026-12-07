@@ -71,6 +71,9 @@ export function describeMail(mail) {
   const reason = mail.failure_reason;
   switch (mail.status) {
     case "SENT":
+      // Same text as SYSTEM_SENT in backend/src/dia/history.py.
+      if (mail.failure_detail === "Sent by system: values filled from ServiceNow")
+        return { label: "Sent", tone: "sent", reason: "Workflow finished · system sent and updated" };
       return { label: "Sent", tone: "sent", reason: "Workflow finished · systems updated" };
     case "SENDING":
       return { label: "Sending", tone: "pend", reason: "Being delivered" };

@@ -86,6 +86,8 @@ class ParsedMail:
     route: Route
     order_number: str
     fields: dict[str, str] = field(default_factory=dict)
+    # Fields that were blank in the email and filled by DIA from ServiceNow (see system_fill.py).
+    system_fields: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

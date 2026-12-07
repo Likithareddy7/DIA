@@ -34,13 +34,15 @@ LOCATIONS = {
     4: "9 Missing Ave, Nowhere, NV 89001",
 }
 CN_CUSTOMER = "CONNECT HOLDING LLC"
+# Order 13679 (variant 1) uses Contoso Logistics; the other Connection Notice samples keep CN_CUSTOMER.
+CN_CUSTOMERS = {1: "Contoso Logistics", 2: CN_CUSTOMER, 3: CN_CUSTOMER, 4: CN_CUSTOMER}
 # Comma-separated as "street, city, zip country" (Lumen has no state; the comparison ignores it).
 CN_LOCATION = "3136 M L KING RD, Floor 1 Room TELCO, ALICEVILLE 35442 USA"
 CN_SERVICE_ID = "41413259"
 # Variant -> (expected status, expected reason). Variant 4 is the fallout case: its order is not seeded in ServiceNow.
 CN_EXPECTED: dict[int, tuple[str, str | None]] = {
     1: ("SENT", None),
-    2: ("PENDING", "MISSING_FIELD"),
+    2: ("PENDING", "SYSTEM_FILLED"),
     3: ("SENT", None),
     4: ("FAILED", "ORDER_NOT_FOUND"),
 }
@@ -99,12 +101,13 @@ def _ip_values(variant: int) -> dict[str, str]:
     }
 
 
-def _connection_values() -> dict[str, str]:
+def _connection_values(customer: str) -> dict[str, str]:
     """ServiceNow values for a Connection Notice order; they match the Lumen mail."""
     return {
-        "u_m_customer_name": CN_CUSTOMER,
+        "u_m_customer_name": customer,
         "u_frm_l_street_address": "3136 M L KING RD, Floor 1 Room TELCO",
         "u_frm_l_city": "ALICEVILLE",
+        "u_frm_l_state_or_province": "",
         "u_frm_l_zip_or_postal_code": "35442",
         "u_frm_o_service_id": CN_SERVICE_ID,
     }
@@ -121,7 +124,7 @@ def _table(rows: list[tuple[str, str]], intro: str = "") -> str:
 def _build(family_index: int, family: str, variant: int) -> SampleMail:
     connection = family == "connection_notice"
     order = f"BRSPD{13678 + variant}" if connection else _order(family_index, variant)
-    customer = CN_CUSTOMER if connection else CUSTOMERS[variant]
+    customer = CN_CUSTOMERS[variant] if connection else CUSTOMERS[variant]
     location = CN_LOCATION if connection else LOCATIONS[variant]
     service_id = CN_SERVICE_ID if connection else f"BSPD/SVC-{family_index:02d}0{variant}"
     number = (family_index - 1) * 4 + variant
@@ -328,7 +331,7 @@ def seed_mock_store(store: JsonStore, catalog: list[SampleMail]) -> None:
             order_record |= {column: ips[field] for field, _, column in IP_CONFIG_FIELDS}
             order_record |= {column: ips[field] for field, _, column in DNS_FIELDS}
         if sample.family == "connection_notice":
-            order_record |= _connection_values()
+            order_record |= _connection_values(sample.customer)
         servicenow.append(order_record)
         sharepoint.append({"ID": len(sharepoint) + 1, "Title": sample.order, **flags})
     store.replace_all({"servicenow": servicenow, "sharepoint": sharepoint})

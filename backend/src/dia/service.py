@@ -398,6 +398,7 @@ def _review_mail(payload: dict[str, Any]) -> tuple[RawMail, ParsedMail]:
         route=Route(parsed_data["route"]),
         order_number=parsed_data["order_number"],
         fields=parsed_data["fields"],
+        system_fields=tuple(parsed_data.get("system_fields") or []),
     )
     return raw, parsed
 
