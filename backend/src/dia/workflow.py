@@ -464,6 +464,7 @@ class Workflow:
             return {
                 "u_m_completion_date": _snow(commencement),
                 "u_m_order_notes": f"Order Completion notification sent to the Customer on {stamp}",
+                "u_s_rcrd_proc_status": "1",
             }
         raise ValueError(f"no ServiceNow fields for {route}")
 

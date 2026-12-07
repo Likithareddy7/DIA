@@ -7,6 +7,7 @@ The other way round (blank in the email, present in ServiceNow) is filled from S
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -26,17 +27,30 @@ HEADER_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("customer_name", "Customer Name", "u_m_customer_name"),
     ("product", "Product", "u_m_product_id"),
 )
-# Service location and service ID are the ServiceNow address location and address ID (same columns),
-# so they are not compared and never hold the mail.
-
+# Service location and service ID are not compared for IP Config (its ServiceNow columns hold the IP values).
+# Connection Notice compares them below.
 # Not in the inbound mail, so they are read from ServiceNow and printed in the outbound Brightspeed mail only.
 DNS_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("primary_dns", "Primary DNS Server", "u_m_primary_dns"),
     ("secondary_dns", "Secondary DNS Server", "u_m_secondary_dns"),
 )
 
+# The Lumen Connection Notice carries the customer name and service ID. Its service location is compared as
+# one address built from the ServiceNow street, city and zip columns (the Power Automate flow's u_frm_l_* fields).
+CONNECTION_NOTICE_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("customer_name", "Customer Name", "u_m_customer_name"),
+    ("service_id", "Service ID", "u_frm_o_service_id"),
+)
+SERVICE_LOCATION_COLUMNS: tuple[str, ...] = (
+    "u_frm_l_street_address",
+    "u_frm_l_city",
+    "u_frm_l_zip_or_postal_code",
+)
+SERVICE_LOCATION_LABEL = "Service Location"
+
 COMPARED_FIELDS: dict[Route, tuple[tuple[str, str, str], ...]] = {
     Route.IP_CONFIG: HEADER_FIELDS + IP_CONFIG_FIELDS,
+    Route.CONNECTION_NOTICE: CONNECTION_NOTICE_FIELDS,
 }
 
 
@@ -53,7 +67,33 @@ def compare_with_order(route: Route, fields: Mapping[str, str], order: Mapping[s
         else:
             result = CheckResult.MISMATCH
         checks.append(FieldCheck(field, label, column, mail_value, servicenow_value, result))
+    if route is Route.CONNECTION_NOTICE:
+        checks.append(_service_location_check(fields, order))
     return checks
+
+
+def _service_location_check(fields: Mapping[str, str], order: Mapping[str, Any]) -> FieldCheck:
+    mail_value = str(fields.get("service_location", "")).strip()
+    servicenow_value = " ".join(
+        str(order.get(column) or "").strip() for column in SERVICE_LOCATION_COLUMNS
+    ).strip()
+    if not servicenow_value:
+        result = CheckResult.MISSING
+    elif normalize_address(mail_value) == normalize_address(servicenow_value):
+        result = CheckResult.MATCH
+    else:
+        result = CheckResult.MISMATCH
+    columns = ", ".join(SERVICE_LOCATION_COLUMNS)
+    return FieldCheck("service_location", SERVICE_LOCATION_LABEL, columns, mail_value, servicenow_value, result)
+
+
+def normalize_address(value: str) -> str:
+    """Lowercase, drop punctuation and line breaks, and drop a trailing country: the Lumen address has no state
+    and ServiceNow has no country, so both compare on street, city and zip."""
+    words = re.sub(r"[^a-z0-9]+", " ", value.lower()).split()
+    if words[-1:] == ["usa"]:
+        words = words[:-1]
+    return " ".join(words)
 
 
 def not_matching(checks: Sequence[FieldCheck]) -> list[FieldCheck]:

@@ -94,7 +94,7 @@ def test_pipeline_matches_expected_outcome_for_every_sample(pipeline_parts):
     summary = Pipeline(StubSource([_raw(s) for s in catalog]), workflow, repository).run()
 
     assert summary.read == 28
-    assert summary.by_status == {"SENT": 21, "FAILED": 7}
+    assert summary.by_status == {"SENT": 20, "FAILED": 7, "PENDING": 1}
     for sample in catalog:
         record = _record_by_id(repository, f"sample-{sample.number:02d}")
         assert record.status.value == sample.expected_status, sample.file_name

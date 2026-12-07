@@ -17,7 +17,7 @@ truststore.inject_into_ssl()
 from dia.config import CONFIG_ENV_VAR, load_settings
 from dia.html_mail import send_html_files
 from dia.integrations.servicenow import ServiceNowAuthError
-from dia.samples import build_catalog, send_samples, write_eml_files
+from dia.samples import build_catalog, send_samples, write_eml_files, write_html_files
 from dia.domain import Route
 from dia.service import enabled_routes, run_pipeline
 
@@ -40,6 +40,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     write = commands.add_parser("write-samples", help="write the 28 sample mails as .eml files")
     write.add_argument("--out", help="output folder (default: data/samples)")
+
+    write_html = commands.add_parser("write-html", help="write the Connection Notice samples as .html files for send-html")
+    write_html.add_argument("--folder", help="output folder (default: configured data/mail_queue)")
 
     commands.add_parser("ai-check", help="send one small test email to the configured AI model and show what it found")
 
@@ -90,6 +93,12 @@ def main(argv: list[str] | None = None) -> int:
         out = Path(args.out) if args.out else settings.outbox_dir.parent / "samples"
         paths = write_eml_files(out, build_catalog(), settings.maildev.dia_folder_address)
         print(f"wrote {len(paths)} .eml files to {out}")
+    elif args.command == "write-html":
+        out = Path(args.folder) if args.folder else settings.html_mail_dir
+        if args.folder and not out.is_absolute():
+            out = Path.cwd() / out
+        paths = write_html_files(out, [s for s in build_catalog() if s.family == "connection_notice"])
+        print(f"wrote {len(paths)} HTML files to {out}")
     return 0
 
 

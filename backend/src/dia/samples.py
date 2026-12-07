@@ -1,8 +1,10 @@
 """Sample inbound mails for the POC: 7 families (6 HTML templates + Salesforce fallout) x 4 variants.
 
-Variants 1-3 have a ServiceNow order and a SharePoint row, so they should be SENT.
-Variant 4 uses an Opportunity ID that does not exist in ServiceNow, so it should FAIL with
-ORDER_NOT_FOUND and trigger the fallout mail. Expected totals: 21 SENT, 7 FAILED.
+Variants 1-3 have a ServiceNow order and a SharePoint row, so they should be SENT. Connection Notice follows the
+four Lumen templates: variant 2 (missing service location) is held for review as PENDING, and variant 4 has a
+no ServiceNow order for its Order Number (BRSPD13682), so it fails with ORDER_NOT_FOUND. Other families' variant 4 uses an
+Opportunity ID that does not exist in ServiceNow, so it fails with ORDER_NOT_FOUND.
+Expected totals: 20 SENT, 7 FAILED, 1 PENDING.
 """
 
 from __future__ import annotations
@@ -22,8 +24,7 @@ from dia.processing.compare import DNS_FIELDS, HEADER_FIELDS, IP_CONFIG_FIELDS
 
 SALESFORCE = "no-reply@brightspeed.com"
 ORDER_SPECIALIST = "orderspecialist@lutest.com"
-# Connection notices are gated on the Lumen domain, so they keep a lumen.com sender.
-LUMEN_CONNECTION_SENDER = "orderspecialist@lumen.com"
+LUMEN_CONNECTION_SENDER = "orderspecialist@lutest.com"
 
 CUSTOMERS = {1: "Acme Health Systems", 2: "Northwind Retail Group", 3: "Contoso Logistics", 4: "Unknown Customer LLC"}
 LOCATIONS = {
@@ -32,6 +33,19 @@ LOCATIONS = {
     3: "55 Lake Rd, Denver, CO 80202",
     4: "9 Missing Ave, Nowhere, NV 89001",
 }
+CN_CUSTOMER = "CONNECT HOLDING LLC"
+# Comma-separated as "street, city, zip country" (Lumen has no state; the comparison ignores it).
+CN_LOCATION = "3136 M L KING RD, Floor 1 Room TELCO, ALICEVILLE 35442 USA"
+CN_SERVICE_ID = "41413259"
+# Variant -> (expected status, expected reason). Variant 4 is the fallout case: its order is not seeded in ServiceNow.
+CN_EXPECTED: dict[int, tuple[str, str | None]] = {
+    1: ("SENT", None),
+    2: ("PENDING", "MISSING_FIELD"),
+    3: ("SENT", None),
+    4: ("FAILED", "ORDER_NOT_FOUND"),
+}
+CN_COMMENCEMENT = {1: "12-Oct-2026", 2: "12-Oct-2026", 3: "20-Nov-2026", 4: "12-Oct-2026"}
+
 FAMILIES = (
     "salesforce_fallout",
     "order_confirmation",
@@ -85,6 +99,17 @@ def _ip_values(variant: int) -> dict[str, str]:
     }
 
 
+def _connection_values() -> dict[str, str]:
+    """ServiceNow values for a Connection Notice order; they match the Lumen mail."""
+    return {
+        "u_m_customer_name": CN_CUSTOMER,
+        "u_frm_l_street_address": "3136 M L KING RD, Floor 1 Room TELCO",
+        "u_frm_l_city": "ALICEVILLE",
+        "u_frm_l_zip_or_postal_code": "35442",
+        "u_frm_o_service_id": CN_SERVICE_ID,
+    }
+
+
 def _table(rows: list[tuple[str, str]], intro: str = "") -> str:
     body = "".join(
         f"<tr><td>{html_lib.escape(label)}</td><td>{html_lib.escape(value)}</td></tr>" for label, value in rows
@@ -94,12 +119,16 @@ def _table(rows: list[tuple[str, str]], intro: str = "") -> str:
 
 
 def _build(family_index: int, family: str, variant: int) -> SampleMail:
-    order = _order(family_index, variant)
-    customer = CUSTOMERS[variant]
-    location = LOCATIONS[variant]
-    service_id = f"BSPD/SVC-{family_index:02d}0{variant}"
+    connection = family == "connection_notice"
+    order = f"BRSPD{13678 + variant}" if connection else _order(family_index, variant)
+    customer = CN_CUSTOMER if connection else CUSTOMERS[variant]
+    location = CN_LOCATION if connection else LOCATIONS[variant]
+    service_id = CN_SERVICE_ID if connection else f"BSPD/SVC-{family_index:02d}0{variant}"
     number = (family_index - 1) * 4 + variant
-    expected_status, expected_reason = ("FAILED", "ORDER_NOT_FOUND") if variant == 4 else ("SENT", None)
+    if connection:
+        expected_status, expected_reason = CN_EXPECTED[variant]
+    else:
+        expected_status, expected_reason = ("FAILED", "ORDER_NOT_FOUND") if variant == 4 else ("SENT", None)
     common = dict(
         number=number,
         family=family,
@@ -211,20 +240,28 @@ def _build(family_index: int, family: str, variant: int) -> SampleMail:
         )
 
     if family == "connection_notice":
-        html = _table(
-            [
-                ("Customer Name", customer),
-                ("Order Number", order),
-                ("Service Location", location),
-                ("Service ID", service_id),
-                ("Service Commencement Date", f"12/{20 + variant:02d}/2026 08:00:00"),
-            ]
-        )
+        pon = order.removeprefix("BRSPD")
+        subject = {
+            1: f"Brightspeed Order {pon} - Connection Notice and Activation",
+            2: f"[External] Connection Notice | {customer} | {order}",
+            3: f"[External] Connection Notice | {customer} | {order} | {pon}",
+            4: f"Brightspeed Order {pon} - Connection Notice and Activation",
+        }[variant]
+        rows = [
+            ("Order number", order),
+            ("Customer name", customer),
+            ("Service location", location),
+            ("Service ID", service_id),
+            ("Service commencement date", CN_COMMENCEMENT[variant]),
+        ]
+        if variant == 2:
+            # The "Missing ServiceLocation" template has no service location row, so the mail is held.
+            rows = [row for row in rows if row[0] != "Service location"]
         return SampleMail(
             sender=LUMEN_CONNECTION_SENDER,
-            subject=f"[External] Connection Notice - Brightspeed Order {order}",
+            subject=subject,
             text="",
-            html=html,
+            html=_table(rows),
             **common,
         )
 
@@ -290,6 +327,8 @@ def seed_mock_store(store: JsonStore, catalog: list[SampleMail]) -> None:
             order_record |= {column: header_values[field] for field, _, column in HEADER_FIELDS}
             order_record |= {column: ips[field] for field, _, column in IP_CONFIG_FIELDS}
             order_record |= {column: ips[field] for field, _, column in DNS_FIELDS}
+        if sample.family == "connection_notice":
+            order_record |= _connection_values()
         servicenow.append(order_record)
         sharepoint.append({"ID": len(sharepoint) + 1, "Title": sample.order, **flags})
     store.replace_all({"servicenow": servicenow, "sharepoint": sharepoint})
@@ -315,6 +354,24 @@ def write_eml_files(directory: Path, catalog: list[SampleMail], to: str) -> list
     for sample in catalog:
         path = directory / sample.file_name
         path.write_bytes(build_message(sample, to).as_bytes())
+        paths.append(path)
+    return paths
+
+
+def write_html_files(directory: Path, catalog: list[SampleMail]) -> list[Path]:
+    """Write HTML samples that `send-html` can deliver; sender and subject go in meta tags it reads."""
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for sample in catalog:
+        if not sample.html:
+            continue
+        head = (
+            f'<meta name="dia-sender" content="{html_lib.escape(sample.sender, quote=True)}">'
+            f'<meta name="dia-subject" content="{html_lib.escape(sample.subject, quote=True)}">'
+        )
+        document = sample.html.replace("<html><body>", f"<html><head>{head}</head><body>", 1)
+        path = directory / f"{sample.number:02d}_{sample.family}_v{sample.variant}.html"
+        path.write_text(document, encoding="utf-8")
         paths.append(path)
     return paths
 

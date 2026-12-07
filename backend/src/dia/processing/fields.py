@@ -12,6 +12,7 @@ DATE_FORMATS = (
     "%m/%d/%Y %I:%M %p",
     "%m/%d/%Y %H:%M",
     "%m/%d/%Y",
+    "%d-%b-%Y",
 )
 SERVICE_ID_PREFIX = "BSPD/"
 

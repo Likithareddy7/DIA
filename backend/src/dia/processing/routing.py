@@ -31,7 +31,7 @@ def _passes_gate(subject: str, sender: str) -> bool:
         or subject.startswith("revised customer commit date")
     ):
         return True
-    if "connection notice" in subject and LUMEN_DOMAIN in sender:
+    if "connection notice" in subject and ORDER_SPECIALIST in sender:
         return True
     if subject.startswith("[external] demarcation info") and LUMEN_DOMAIN in sender:
         return True
