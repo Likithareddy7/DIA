@@ -32,6 +32,9 @@ notifications:
   email_bcc:
     - sales.manager@example.com
     - enhanced.ip.team@example.com
+  # Order Confirmation uses its dedicated internal BCC list plus the ServiceNow sales contact.
+  order_confirmation_bcc:
+    - internal-bcc@brightspeedtest.com
   copyright_year: 2026
   # Internal recipients of the care-response technician-dispatch mail (flow: CareResponseRouting branch).
   internal_recipients:
@@ -75,11 +78,12 @@ review:
     TECHNICAL_DISPATCH: 2
     CONNECTION_NOTICE: 3      # order activated
 
-# Templates DIA processes. Demo: Customer Commit Date, IP Config and Connection Notice. Other Lumen emails are ignored (not stored,
+# Templates DIA processes. Demo: Order Confirmation, Customer Commit Date, IP Config and Connection Notice. Other Lumen emails are ignored (not stored,
 # not answered), and the dashboard shows only these templates. Remove the list (or leave it empty) to process every template:
 #   ORDER_CONFIRMATION, CUSTOMER_COMMIT_DATE, IP_CONFIG, FOC, TECHNICAL_DISPATCH, CONNECTION_NOTICE,
 #   CUSTOMER_DELAY, DEMARCATION_INFO, SALESFORCE_FALLOUT
 enabled_templates:
+  - ORDER_CONFIRMATION
   - CUSTOMER_COMMIT_DATE
   - IP_CONFIG
   - CONNECTION_NOTICE

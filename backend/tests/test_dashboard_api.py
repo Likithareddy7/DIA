@@ -120,6 +120,17 @@ def test_fallout_fix_and_retry_sends_automatically_without_a_second_alert(settin
     assert len(client.get(f"/api/mails/{raw.message_id}").json()["sent_emails"]) == 1
 
     _add_servicenow_order(store, _sample("order_confirmation", 1).order, sample.order)
+    fixed_order = next(row for row in store.collection("servicenow") if row["u_opportunityid"] == sample.order)
+    fixed_order.update(
+        {
+            "u_frm_o_customer_name": sample.customer,
+            "u_frm_l_street_address": "9 Missing Ave",
+            "u_frm_l_city": "Nowhere",
+            "u_frm_l_state_or_province": "NV",
+            "u_frm_l_zip_or_postal_code": "89001",
+        }
+    )
+    store.save()
     assert client.post(f"/api/mails/{raw.message_id}/notes", json={"text": "Order id corrected by IT"}).status_code == 200
     retried = client.post(f"/api/mails/{raw.message_id}/retry").json()
     assert retried["status"] == "SENT", (retried["failure_reason"], retried["failure_detail"])

@@ -19,7 +19,7 @@ from dia.integrations.servicenow import LiveServiceNow, MockServiceNow, ServiceN
 from dia.integrations.sharepoint import LiveSharePoint, MockSharePoint, SharePointClient
 from dia.pipeline import Pipeline, RunSummary, mark_review_outcome, needs_review, outbound_json, review_flags
 from dia.processing.ai_extract import build_finder
-from dia.samples import build_catalog, seed_mock_store
+from dia.samples import build_catalog, build_lumen_order_confirmation_sample, seed_mock_store
 from dia.sources.maildev import MailDevSource
 from dia.storage import MailRepository
 from dia.workflow import ORDER_NOTES_FIELD, WORK_NOTES_FIELD, Outcome, Workflow
@@ -90,7 +90,8 @@ def run_pipeline(
     if reset:
         repository.reset()
         if _uses_mock_store(settings):
-            seed_mock_store(store, build_catalog())
+            catalog = [*build_catalog(), build_lumen_order_confirmation_sample()]
+            seed_mock_store(store, catalog)
     workflow = Workflow(
         settings,
         servicenow=servicenow,

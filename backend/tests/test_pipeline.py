@@ -20,7 +20,7 @@ from dia.api import create_app
 from dia.pipeline import Pipeline
 from dia.processing.routing import classify
 from dia.processing.parse import parse
-from dia.samples import build_catalog, seed_mock_store
+from dia.samples import build_catalog, build_lumen_order_confirmation_sample, seed_mock_store
 from dia.service import edit_fields, run_pipeline, send_review
 from dia.storage import MailRepository
 from dia.workflow import Workflow, ORDER_NOTE_LABELS, order_note, used_lumen_value
@@ -187,6 +187,83 @@ def _set_servicenow_value(store: JsonStore, order: str, column: str, value: str)
     row = next(r for r in store.collection("servicenow") if r["u_opportunityid"] == order)
     row[column] = value
     store.save()
+
+
+def _order_confirmation_sample(catalog, store):
+    sample = build_lumen_order_confirmation_sample(number=29)
+    seed_mock_store(store, [*catalog, sample])
+    return sample
+
+
+def test_order_confirmation_compares_service_now_and_renders_service_now_values(pipeline_parts, store):
+    catalog, workflow, repository, settings = pipeline_parts
+    sample = _order_confirmation_sample(catalog, store)
+
+    Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
+
+    message_id = f"sample-{sample.number:02d}"
+    record = _record_by_id(repository, message_id)
+    assert record.status is MailStatus.SENT
+    checks = {check["field"]: check for check in repository.list_checks(message_id)}
+    assert checks["customer_name"]["result"] == "MATCH"
+    assert checks["service_location"]["result"] == "MATCH"
+    detail = TestClient(create_app(settings)).get(f"/api/mails/{message_id}").json()
+    assert detail["draft"]["subject"] == "Brightspeed Order 13679 - Confirmation"
+    assert detail["draft"]["to"] == ["customer@acmetest.com"]
+    assert detail["draft"]["bcc"] == ["internal-bcc@brightspeedtest.com", "salesrep@brightspeedtest.com"]
+    assert "CONNECT HOLDING LLC" in detail["sent_html"]
+    assert "M L KING RD, Floor 1 Room TELCO, ALICEVILLE, 35442" in detail["sent_html"]
+    assert "35442 USA" not in detail["sent_html"]
+
+    order = next(row for row in store.collection("servicenow") if row["u_opportunityid"] == sample.order)
+    assert order["u_m_order_confirmation_date"]
+    assert order["u_s_rcrd_proc_status"] == "1"
+    tracking = next(row for row in store.collection("sharepoint") if row["Title"] == sample.order)
+    assert tracking["OrderConfirmationEmail"] is True and tracking["OCEmailSentOn"]
+
+
+def test_order_confirmation_mismatch_blocks_customer_send_and_writeback(pipeline_parts, store):
+    catalog, workflow, repository, settings = pipeline_parts
+    sample = _order_confirmation_sample(catalog, store)
+    _set_servicenow_value(store, sample.order, "u_frm_o_customer_name", "WRONG CUSTOMER LLC")
+    _set_servicenow_value(store, sample.order, "u_frm_l_zip_or_postal_code", "99999")
+
+    Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
+
+    message_id = f"sample-{sample.number:02d}"
+    record = _record_by_id(repository, message_id)
+    assert record.status is MailStatus.FAILED
+    assert record.failure_reason is FailureReason.FIELD_MISMATCH
+    checks = {check["field"]: check for check in repository.list_checks(message_id)}
+    assert checks["customer_name"]["result"] == "MISMATCH"
+    assert checks["service_location"]["result"] == "MISMATCH"
+    assert list(settings.outbox_dir.glob("*.json")) == []
+    order = next(row for row in store.collection("servicenow") if row["u_opportunityid"] == sample.order)
+    assert not order.get("u_m_order_confirmation_date")
+    assert not order.get("u_s_rcrd_proc_status")
+    tracking = next(row for row in store.collection("sharepoint") if row["Title"] == sample.order)
+    assert tracking["OrderConfirmationEmail"] is False
+    assert not tracking.get("OCEmailSentOn")
+
+
+def test_order_confirmation_requires_service_now_values_even_when_email_has_them(pipeline_parts, store):
+    catalog, workflow, repository, settings = pipeline_parts
+    sample = _order_confirmation_sample(catalog, store)
+    for column in (
+        "u_frm_o_customer_name",
+        "u_m_customer_name",
+        "u_frm_l_street_address",
+        "u_frm_l_city",
+        "u_frm_l_zip_or_postal_code",
+    ):
+        _set_servicenow_value(store, sample.order, column, "")
+
+    Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
+
+    record = _record_by_id(repository, f"sample-{sample.number:02d}")
+    assert record.status is MailStatus.FAILED
+    assert record.failure_reason is FailureReason.MISSING_FIELD
+    assert list(settings.outbox_dir.glob("*.json")) == []
 
 
 def test_ip_config_mismatch_blocks_send_and_saves_comparison(pipeline_parts, store):
