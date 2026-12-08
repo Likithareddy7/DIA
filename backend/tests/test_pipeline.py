@@ -394,6 +394,22 @@ def test_send_logs_the_servicenow_update_and_the_panel_reads_it_back(pipeline_pa
     assert client.get(f"/api/mails/{message_id}").json()["servicenow_updated_at"] == events[0]["at"]
 
 
+def test_auto_sent_mail_says_sent_by_system_in_notes_and_table(pipeline_parts, store):
+    """No reviewer approved it, so ServiceNow's order and work notes and the Sent table say the system sent it."""
+    from dia.history import SYSTEM_SENT
+
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = next(s for s in catalog if s.family == "order_confirmation" and s.variant == 1)
+    Pipeline(StubSource([_raw(sample)]), workflow, repository).run()
+
+    record = _record_by_id(repository, f"sample-{sample.number:02d}")
+    assert record.status is MailStatus.SENT
+    assert record.failure_detail == SYSTEM_SENT == "System has sent and updated"
+    row = next(r for r in store.collection("servicenow") if r["u_opportunityid"] == sample.order)
+    assert row["u_m_order_notes"] == "Ord Conf sent to the customer by system"
+    assert row["u_work_notes"].startswith("Order Confirmation notification sent to the Customer by system on ")
+
+
 def test_servicenow_record_link_opens_the_portal_record():
     from dia.service import servicenow_record_link
 
@@ -707,3 +723,38 @@ def test_enabled_templates_setting_limits_api_and_rejects_unknown_names(settings
     client = TestClient(create_app(ip_only))
     assert client.get("/api/config").json()["categories"] == ["IP_CONFIG"]
     assert {t["route"] for t in client.get("/api/templates").json()} == {"IP_CONFIG", "SALESFORCE_FALLOUT"}
+
+
+def test_panel_explains_when_a_later_email_for_the_order_replaced_the_note(pipeline_parts):
+    _, _, repository, settings = pipeline_parts
+    order = "OPP-0901"
+    first, second = "ip-mail", "ccd-mail"
+    for message_id, note, at in ((first, "IP Config sent to the customer by system", "2026-12-07T22:28:13"),
+                                 (second, "CCD sent to the customer by system", "2026-12-07T22:28:16")):
+        repository.add_event(message_id, datetime.fromisoformat(at), "SERVICENOW_UPDATED", None, note, order)
+    from dia.service import _later_note
+
+    last = repository.last_event(first, "SERVICENOW_UPDATED")
+    later = _later_note(repository, first, order, last, "CCD sent to the customer by system")
+    assert later["message_id"] == second and later["note"] == "CCD sent to the customer by system"
+    # Notes changed by someone else (not by a later DIA email): no explanation, the warning stays.
+    assert _later_note(repository, first, order, last, "edited by hand") is None
+    # The newest email's own panel is not "replaced".
+    assert _later_note(repository, second, order, repository.last_event(second, "SERVICENOW_UPDATED"),
+                       "CCD sent to the customer by system") is None
+
+
+def test_sent_emails_for_an_order_include_those_sent_from_other_lumen_emails(pipeline_parts):
+    _, _, repository, _ = pipeline_parts
+    order = "OPP-0902"
+    at = datetime(2026, 12, 7, 22, 28)
+    for message_id, route in (("ip-0902", "IP_CONFIG"), ("ccd-0902", "CUSTOMER_COMMIT_DATE")):
+        repository.add_event(message_id, at, "SERVICENOW_UPDATED", None, f"{route} note", order)
+        repository.save_sent_email(message_id, at, route, ["noc@example.com"], [], f"{route} subject", "<p>x</p>")
+    repository.add_event("other-order", at, "SERVICENOW_UPDATED", None, "note", "OPP-0903")
+
+    for message_id in ("ip-0902", "ccd-0902"):
+        sent = repository.list_order_sent_emails(message_id, order)
+        assert [(e["message_id"], e["route"]) for e in sent] == [
+            ("ip-0902", "IP_CONFIG"), ("ccd-0902", "CUSTOMER_COMMIT_DATE")]
+    assert [e["message_id"] for e in repository.list_order_sent_emails("ip-0902", None)] == ["ip-0902"]

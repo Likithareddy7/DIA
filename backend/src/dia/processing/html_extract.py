@@ -20,39 +20,45 @@ def _clean(text: str) -> str:
 
 
 class _TableRowParser(HTMLParser):
-    """Collects the cells of every leaf row (a row that contains no nested table)."""
+    """Collects the cells of every leaf row (a row that contains no nested table).
+
+    Cells are tracked per row, so rows of a table nested inside another table's cell are read too. Real Lumen
+    emails (Outlook HTML) put their label/value tables inside an outer layout table.
+    """
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.rows: list[list[str]] = []
         self._open_rows: list[dict] = []
-        self._cell_depth = 0
-        self._cell_text: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "table":
             for row in self._open_rows:
                 row["nested"] = True
         elif tag == "tr":
-            self._open_rows.append({"cells": [], "nested": False})
-        elif tag == "td" and self._open_rows:
-            self._cell_depth += 1
-            if self._cell_depth == 1:
-                self._cell_text = []
+            self._open_rows.append({"cells": [], "nested": False, "depth": 0, "text": []})
+        elif tag in ("td", "th") and self._open_rows:
+            row = self._open_rows[-1]
+            row["depth"] += 1
+            if row["depth"] == 1:
+                row["text"] = []
+        elif tag == "br":
+            self.handle_data(" ")  # "street<br>city" reads as "street city", not "streetcity"
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "td" and self._cell_depth:
-            self._cell_depth -= 1
-            if self._cell_depth == 0 and self._open_rows:
-                self._open_rows[-1]["cells"].append(_clean("".join(self._cell_text)))
+        if tag in ("td", "th") and self._open_rows and self._open_rows[-1]["depth"]:
+            row = self._open_rows[-1]
+            row["depth"] -= 1
+            if row["depth"] == 0:
+                row["cells"].append(_clean("".join(row["text"])))
         elif tag == "tr" and self._open_rows:
             row = self._open_rows.pop()
             if not row["nested"]:
                 self.rows.append(row["cells"])
 
     def handle_data(self, data: str) -> None:
-        if self._cell_depth == 1:
-            self._cell_text.append(data)
+        if self._open_rows and self._open_rows[-1]["depth"] == 1:
+            self._open_rows[-1]["text"].append(data)
 
 
 def extract_labeled_pairs(html: str) -> dict[str, tuple[str, str]]:

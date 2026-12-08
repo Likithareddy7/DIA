@@ -20,6 +20,7 @@ from dia.integrations.sharepoint import SharePointClient
 from dia.processing.compare import IP_CONFIG_FIELDS, compare_with_order, not_matching
 from dia.processing.fields import FieldError, format_for_display, parse_datetime
 from dia.processing.html_extract import extract_text
+from dia.processing.routing import EXTERNAL_CCD_PREFIX
 from dia.rendering import TEMPLATE_BY_ROUTE, render
 
 FALLOUT_TEMPLATE = "AutomationFallout_Salesforce.html"
@@ -98,11 +99,15 @@ def order_note(route: Route, by_system: bool) -> str:
     return ORDER_NOTE_LABELS[route] + suffix
 
 
+def work_note_sent(by_system: bool) -> str:
+    """Work notes wording: "... notification sent to the Customer by system on ..." when DIA sent it on its own."""
+    return "sent to the Customer by system" if by_system else "sent to the Customer"
+
+
 def used_lumen_value(checks: Iterable[FieldCheck]) -> bool:
     """True when a value blank in ServiceNow was filled from the Lumen email (see processing/compare.py)."""
     return any(check.mail_value and not check.servicenow_value for check in checks)
 CARE_RESPONSE_SENDER = "careresponserouting@lumen.com"
-EXTERNAL_CCD_PREFIX = "[external] customer commit date"
 # Brightspeed DNS resolvers that every IP Config mail advertises (not read from ServiceNow).
 IP_CONFIG_PRIMARY_DNS = "205.171.3.26"
 IP_CONFIG_SECONDARY_DNS = "205.171.2.26"
@@ -310,9 +315,15 @@ class Workflow:
         external_ccd = route is Route.CUSTOMER_COMMIT_DATE and raw.subject.strip().lower().startswith(EXTERNAL_CCD_PREFIX)
         care_response = raw.sender.strip().lower() == CARE_RESPONSE_SENDER
 
-        # Internal and revised commit-date mails only update ServiceNow (no mail, no flag).
+        # Revised (and other non-"[External] Customer Commit Date") commit-date mails only update ServiceNow:
+        # no customer mail and no SharePoint flag. Same fields and note as the Power Automate flow's else branch.
         if route is Route.CUSTOMER_COMMIT_DATE and not external_ccd:
-            self._patch(order, {"u_m_cust_commit_date": _snow(self._date(parsed, "customer_commit_date"))})
+            ccd = self._date(parsed, "customer_commit_date")
+            self._patch(order, {
+                "u_s_rcrd_proc_status": "1",
+                "u_m_cust_commit_date": _snow(ccd),
+                "u_m_order_notes": f"Revised CCD update with Commit Date of {format_for_display(ccd)} on {format_for_display(now)}",
+            })
             return _ok()
 
         flag, sent_on = FLAGS[route]
@@ -377,7 +388,8 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.SEND_ERROR, f"Mail not delivered: {exc}")
 
-        by_system = bool(parsed.system_fields) or used_lumen_value(checks)
+        # "By system": DIA sent it on its own (no reviewer approved it), or it used values the system filled in.
+        by_system = not approved or bool(parsed.system_fields) or used_lumen_value(checks)
         try:
             self._patch(order, self._snow_fields(route, parsed, now, care_response, by_system))
         except Exception as exc:  # noqa: BLE001
@@ -447,7 +459,7 @@ class Workflow:
             return {
                 "u_m_order_confirmation_date": _snow(now),
                 "u_m_order_notes": order_note(route, by_system),
-                WORK_NOTES_FIELD: f"Order Confirmation notification sent to the Customer on {format_for_display(now)}",
+                WORK_NOTES_FIELD: f"Order Confirmation notification {work_note_sent(by_system)} on {format_for_display(now)}",
             }
         if route is Route.CUSTOMER_COMMIT_DATE:
             ccd = self._date(parsed, "customer_commit_date")
@@ -455,7 +467,7 @@ class Workflow:
                 "u_m_cust_commit_date": _snow(ccd),
                 "u_m_order_notes": order_note(route, by_system),
                 WORK_NOTES_FIELD: (
-                    f"CCD notification sent to the Customer with Commit Date of {format_for_display(ccd)} "
+                    f"CCD notification {work_note_sent(by_system)} with Commit Date of {format_for_display(ccd)} "
                     f"on {format_for_display(now)}"
                 ),
             }
@@ -466,7 +478,7 @@ class Workflow:
                 "u_m_ip_config_date": _snow(now),
                 "u_m_order_notes": order_note(route, by_system),
                 WORK_NOTES_FIELD: (
-                    f"IP Configuration notification sent to the Customer on {format_for_display(now)} with "
+                    f"IP Configuration notification {work_note_sent(by_system)} on {format_for_display(now)} with "
                     f"WAN IPs {f.get('wan_ip', '')}, Customer WAN IP {f.get('customer_wan_ip', '')}, "
                     f"Customer Gateway IP {f.get('customer_gateway_ip', '')}, "
                     f"Customer LAN IPs {f.get('customer_lan_ip', '')}"
@@ -478,7 +490,7 @@ class Workflow:
                 "u_m_foc_date": _snow(foc),
                 "u_m_order_notes": order_note(route, by_system),
                 WORK_NOTES_FIELD: (
-                    f"FOC notification sent to the Customer with FOC Date of {format_for_display(foc)}, "
+                    f"FOC notification {work_note_sent(by_system)} with FOC Date of {format_for_display(foc)}, "
                     f"sent on {format_for_display(now)}"
                 ),
             }
@@ -489,14 +501,14 @@ class Workflow:
             return {
                 "u_m_tech_dispatch_date": _snow(now),
                 "u_m_order_notes": order_note(route, by_system),
-                WORK_NOTES_FIELD: f"Technician Dispatch notification sent to the Customer on {format_for_display(now)}",
+                WORK_NOTES_FIELD: f"Technician Dispatch notification {work_note_sent(by_system)} on {format_for_display(now)}",
             }
         if route is Route.CONNECTION_NOTICE:
             commencement = self._date(parsed, "service_commencement_date")
             return {
                 "u_m_completion_date": _snow(commencement),
                 "u_m_order_notes": order_note(route, by_system),
-                WORK_NOTES_FIELD: f"Order Completion notification sent to the Customer on {format_for_display(now)}",
+                WORK_NOTES_FIELD: f"Order Completion notification {work_note_sent(by_system)} on {format_for_display(now)}",
                 "u_s_rcrd_proc_status": "1",
             }
         raise ValueError(f"no ServiceNow fields for {route}")

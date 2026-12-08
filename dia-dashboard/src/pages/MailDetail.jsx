@@ -197,7 +197,7 @@ function ReviewView({ mail, refresh }) {
       <ServiceNowPanel mail={mail} />
 
       <div className="grid-2">
-        <SentEmails emails={mail.sent_emails} />
+        <SentEmails emails={mail.sent_emails} messageId={mail.message_id} orderNumber={mail.parsed?.order_number} />
         <History mail={mail} />
       </div>
 
@@ -459,7 +459,14 @@ function FalloutView({ mail, refresh }) {
           <section className="card pad-lg stack" aria-label="How to resolve">
             <h2 className="section-title">How to resolve</h2>
             <ol className="plain-steps">
-              <li>Look for order <strong>{mail.order_number}</strong> in the DIA order form in ServiceNow.</li>
+              <li>
+                Look for order{" "}
+                {/* Placeholder: will open the DIA orders page for this order. Does nothing for now. */}
+                <a href="#" onClick={(e) => e.preventDefault()} title="Open in DIA orders (link not connected yet)">
+                  <strong>{mail.order_number}</strong>
+                </a>{" "}
+                in the DIA order form in ServiceNow.
+              </li>
               <li>If it is there under a different number (for example a typo), ask IT Support to correct the Lumen order id.</li>
               <li>If it does not exist, the order form entry needs to be created first.</li>
               <li>Retry the workflow. If the order is found, the email waits for your approval.</li>
@@ -491,7 +498,7 @@ function FalloutView({ mail, refresh }) {
               </div>
             ))}
           </section>
-          <SentEmails emails={mail.sent_emails} />
+          <SentEmails emails={mail.sent_emails} messageId={mail.message_id} orderNumber={mail.parsed?.order_number} />
         </div>
       </div>
 
@@ -552,8 +559,15 @@ function ServiceNowPanel({ mail }) {
   const live = d?.mode === "live";
   let verdict = null;
   if (d?.found && d.dia_update) {
+    const later = d.replaced_by;
     verdict = d.note_matches
       ? <p className="callout good"><CheckIcon size={14} /> ServiceNow has the note DIA wrote on {formatDateTime(d.dia_update.at)}.</p>
+      : later
+      ? <p className="callout info">
+          DIA wrote "{d.dia_update.note}" on {formatDateTime(d.dia_update.at)}. A later{" "}
+          <a href={`#/mail/${encodeURIComponent(later.message_id)}`}>{TEMPLATE_LABELS[later.category] || "email"} email</a> for this order
+          has since replaced the order notes ({formatDateTime(later.at)}). This is expected: ServiceNow keeps only the latest note.
+        </p>
       : <p className="callout warn">DIA wrote a note on {formatDateTime(d.dia_update.at)}, but the order notes in ServiceNow are different now (changed since, or the update did not stick).</p>;
   } else if (d?.found) {
     verdict = <p className="callout info">DIA has not updated this order yet. The order notes are written when the Brightspeed email is sent.</p>;
@@ -596,7 +610,7 @@ function ServiceNowPanel({ mail }) {
   );
 }
 
-function SentEmails({ emails }) {
+function SentEmails({ emails, messageId, orderNumber }) {
   const [open, setOpen] = useState(null);
   const [state, setState] = useState({ loading: false, email: null, error: null });
 
@@ -611,19 +625,24 @@ function SentEmails({ emails }) {
   }
 
   return (
-    <section className="card table-card" aria-label="Emails sent for this entry">
-      <h2 className="section-title pad-title">Emails sent for this entry</h2>
+    <section className="card table-card" aria-label="Emails sent for this order">
+      <h2 className="section-title pad-title">Emails sent for {orderNumber ? `order ${orderNumber}` : "this entry"}</h2>
       {!emails?.length ? (
         <p className="muted pad">No emails sent yet.</p>
       ) : (
         <table className="data-table">
-          <thead><tr><th>Time</th><th>Email</th><th>To</th><th /></tr></thead>
+          <thead><tr><th>Time</th><th>Email</th><th>To</th><th>From</th><th /></tr></thead>
           <tbody>
             {emails.map((e) => (
               <tr key={e.id}>
                 <td className="nowrap">{formatDateTime(e.at)}</td>
                 <td>{e.route === "SALESFORCE_FALLOUT" ? "Fallout alert" : `${TEMPLATE_LABELS[e.route] || e.route} to customer`}</td>
                 <td className="reason" title={e.to_addrs}>{e.to_addrs}</td>
+                <td className="nowrap">
+                  {!e.message_id || e.message_id === messageId
+                    ? <span className="muted">This email</span>
+                    : <a href={`#/mail/${encodeURIComponent(e.message_id)}`}>Other Lumen email</a>}
+                </td>
                 <td className="right"><button className="btn sm" onClick={() => inspect(e.id)}>Inspect</button></td>
               </tr>
             ))}
@@ -653,20 +672,20 @@ function SentEmails({ emails }) {
 }
 
 const EVENT_ICON = {
-  FALLOUT: [SearchMinusIcon, "#B91C1C"],
-  PROBLEM: [AlertIcon, "#B91C1C"],
+  FALLOUT: [SearchMinusIcon, "#DC3545"],
+  PROBLEM: [AlertIcon, "#DC3545"],
   NEEDS_REVIEW: [AlertIcon, "#B45309"],
-  EMAIL_SENT: [SendIcon, "#374151"],
-  COMPLETED: [CheckIcon, "#166534"],
-  APPROVED: [CheckIcon, "#166534"],
-  FIELDS_EDITED: [EditIcon, "#C2410C"],
+  EMAIL_SENT: [SendIcon, "#595959"],
+  COMPLETED: [CheckIcon, "#198754"],
+  APPROVED: [CheckIcon, "#198754"],
+  FIELDS_EDITED: [EditIcon, "#8A6500"],
   AI_SCAN: [SparkIcon, "#6D28D9"],
-  AI_AUTO_SENT: [SparkIcon, "#166534"],
-  SERVICENOW_UPDATED: [DatabaseIcon, "#166534"],
-  NOTE: [NoteIcon, "#C2410C"],
-  RETRY: [RefreshIcon, "#C2410C"],
-  REJECTED: [XIcon, "#B91C1C"],
-  CLOSED: [CheckIcon, "#374151"],
+  AI_AUTO_SENT: [SparkIcon, "#198754"],
+  SERVICENOW_UPDATED: [DatabaseIcon, "#198754"],
+  NOTE: [NoteIcon, "#8A6500"],
+  RETRY: [RefreshIcon, "#8A6500"],
+  REJECTED: [XIcon, "#DC3545"],
+  CLOSED: [CheckIcon, "#595959"],
 };
 
 function History({ mail, title = "History" }) {
@@ -676,7 +695,7 @@ function History({ mail, title = "History" }) {
       <h2 className="section-title" style={{ marginBottom: 8 }}>{title}</h2>
       <ol className="activity-list">
         {events.map((e) => {
-          const [Icon, color] = EVENT_ICON[e.kind] || [MailIcon, "#4B5563"];
+          const [Icon, color] = EVENT_ICON[e.kind] || [MailIcon, "#595959"];
           const label = e.kind === "RECEIVED" ? "Lumen email received" : EVENT_LABELS[e.kind] || e.kind;
           // These kinds carry a default detail that only repeats the label.
           const detail = ["READY_FOR_APPROVAL", "COMPLETED"].includes(e.kind) ? "" : humanize(e.detail);

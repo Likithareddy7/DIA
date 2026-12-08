@@ -197,7 +197,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         } if draft else None
         payload["checks"] = repository.list_checks(message_id)
         payload["events"] = repository.list_events(message_id)
-        payload["sent_emails"] = repository.list_sent_emails(message_id)
+        # Every email sent for this order, also those sent from other Lumen emails about it (e.g. IP Config and
+        # Commit Date for one order), so the order's whole customer history is in one place.
+        payload["sent_emails"] = repository.list_order_sent_emails(
+            message_id, (payload["parsed"] or {}).get("order_number")
+        )
         payload["can_close"] = record.status in (MailStatus.FAILED, MailStatus.PENDING)
         return payload
 

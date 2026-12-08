@@ -79,6 +79,14 @@ CREATE TABLE IF NOT EXISTS runs (
 PROBLEM_KINDS = ("FALLOUT", "PROBLEM", "NEEDS_REVIEW")
 
 
+def _local_day(column: str) -> str:
+    """SQL for the local calendar day a mail arrived. MailDev times are stored in UTC ("...+00:00"); the
+    dashboard's date range is in local days, so a mail at 10 pm EST counts on that day, not the next one.
+    Times stored without a zone are already local and are used as written."""
+    return (f"(CASE WHEN {column} GLOB '????-??-??T*[+-][0-9][0-9]:[0-9][0-9]' "
+            f"THEN date({column}, 'localtime') ELSE substr({column}, 1, 10) END)")
+
+
 class MailRepository:
     def __init__(self, database_path: Path) -> None:
         self._path = database_path
@@ -270,7 +278,7 @@ class MailRepository:
     def list_mails_between(
         self, start_date: str, end_date: str, status: str | None = None, category: str | None = None
     ) -> list[MailRecord]:
-        clauses = ["substr(received_at, 1, 10) BETWEEN ? AND ?"]
+        clauses = [_local_day("received_at") + " BETWEEN ? AND ?"]
         params: list[Any] = [start_date, end_date]
         if status:
             clauses.append("status = ?")
@@ -351,6 +359,16 @@ class MailRepository:
             ).fetchone()
         return dict(row) if row else None
 
+    def last_order_event(self, order_number: str, kind: str) -> dict[str, Any] | None:
+        """The newest event of one kind for any mail about this order (e.g. the last note DIA wrote to it)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, message_id, at, kind, reason, detail, order_number FROM events"
+                " WHERE order_number = ? AND kind = ? ORDER BY at DESC, id DESC LIMIT 1",
+                (order_number, kind),
+            ).fetchone()
+        return dict(row) if row else None
+
     def list_events(self, message_id: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
@@ -397,10 +415,26 @@ class MailRepository:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT id, at, route, to_addrs, bcc_addrs, subject FROM sent_emails
+                SELECT id, message_id, at, route, to_addrs, bcc_addrs, subject FROM sent_emails
                 WHERE message_id = ? ORDER BY at, id
                 """,
                 (message_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_order_sent_emails(self, message_id: str, order_number: str | None) -> list[dict[str, Any]]:
+        """Emails DIA sent for this mail and for every other mail about the same order, oldest first."""
+        if not order_number:
+            return self.list_sent_emails(message_id)
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.id, s.message_id, s.at, s.route, s.to_addrs, s.bcc_addrs, s.subject FROM sent_emails s
+                WHERE s.message_id = ?
+                   OR s.message_id IN (SELECT message_id FROM events WHERE order_number = ?)
+                ORDER BY s.at, s.id
+                """,
+                (message_id, order_number),
             ).fetchall()
         return [dict(row) for row in rows]
 
@@ -444,11 +478,11 @@ class MailRepository:
     def list_comparisons_between(self, start_date: str, end_date: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
             rows = conn.execute(
-                """
+                f"""
                 SELECT m.message_id, m.subject, m.status, m.received_at,
                        c.field, c.label, c.servicenow_column, c.mail_value, c.servicenow_value, c.result
                 FROM comparisons c JOIN mails m ON m.message_id = c.message_id
-                WHERE substr(m.received_at, 1, 10) BETWEEN ? AND ?
+                WHERE {_local_day('m.received_at')} BETWEEN ? AND ?
                 ORDER BY m.received_at DESC, m.message_id, c.rowid
                 """,
                 (start_date, end_date),
@@ -468,7 +502,7 @@ class MailRepository:
 
     def overview(self, start_date: str, end_date: str) -> dict[str, Any]:
         """Totals, problem reasons and per-template counts for mails received in the date range."""
-        in_range = "substr(received_at, 1, 10) BETWEEN ? AND ?"
+        in_range = _local_day("received_at") + " BETWEEN ? AND ?"
         with self._connect() as conn:
             totals = conn.execute(
                 f"""
@@ -493,7 +527,7 @@ class MailRepository:
             fallouts = conn.execute(
                 f"""
                 SELECT COUNT(DISTINCT e.message_id) FROM events e JOIN mails m ON m.message_id = e.message_id
-                WHERE e.kind = 'FALLOUT' AND substr(m.received_at, 1, 10) BETWEEN ? AND ?
+                WHERE e.kind = 'FALLOUT' AND {_local_day('m.received_at')} BETWEEN ? AND ?
                 """,
                 (start_date, end_date),
             ).fetchone()[0]
@@ -503,7 +537,7 @@ class MailRepository:
                     SELECT DISTINCT e.message_id, e.reason FROM events e
                     JOIN mails m ON m.message_id = e.message_id
                     WHERE e.kind IN ({",".join("?" * len(PROBLEM_KINDS))}) AND e.reason IS NOT NULL
-                      AND substr(m.received_at, 1, 10) BETWEEN ? AND ?
+                      AND {_local_day('m.received_at')} BETWEEN ? AND ?
                 ) GROUP BY reason ORDER BY count DESC, reason
                 """,
                 (*PROBLEM_KINDS, start_date, end_date),

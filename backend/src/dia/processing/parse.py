@@ -9,6 +9,7 @@ from dia.domain import FailureReason, ParsedMail, RawMail, Route
 from dia.processing.fields import FieldError, require, service_id
 from dia.processing.html_extract import extract_labeled_pairs, extract_text
 from dia.processing.layout import column_fields, layout_changes
+from dia.processing.routing import is_customer_email
 
 # Fields each route must have before it can act. Missing values fail the mail (MISSING_FIELD).
 REQUIRED_FIELDS: dict[Route, tuple[str, ...]] = {
@@ -66,6 +67,7 @@ class PartialParse:
     layout: list[str] = field(default_factory=list)  # column label case / name / position changes (layout.py)
     ai_disagree: dict[str, str] = field(default_factory=dict)  # field -> the AI's different value
     system_fields: list[str] = field(default_factory=list)  # blank in the email, filled from ServiceNow (system_fill.py)
+    customer_email: bool = True  # False for internal commit-date emails (routing.is_customer_email)
 
 
 def is_valid_ip_value(value: str) -> bool:
@@ -80,14 +82,17 @@ def is_valid_ip_value(value: str) -> bool:
     return True
 
 
-def check_fields(route: Route, order_number: str, fields: dict[str, str]) -> tuple[list[str], list[str]]:
+def check_fields(route: Route, order_number: str, fields: dict[str, str],
+                 customer_email: bool = True) -> tuple[list[str], list[str]]:
     """Return (missing, invalid) field names for a route, using the same rules as parse().
 
     Every column the route's template needs from the Lumen email counts, not only the required ones,
     so an email without e.g. Service location is held for a reviewer instead of sent with a blank.
+    Internal commit-date emails (customer_email=False) send nothing, so only their required fields count.
     """
     values = {"order_number": order_number, **fields}
-    wanted = dict.fromkeys(("order_number", *REQUIRED_FIELDS.get(route, ()), *column_fields(route)))
+    columns = column_fields(route) if customer_email else ()
+    wanted = dict.fromkeys(("order_number", *REQUIRED_FIELDS.get(route, ()), *columns))
     missing = [name for name in wanted if not values.get(name)]
     invalid = []
     if route is Route.IP_CONFIG:
@@ -114,15 +119,17 @@ def parse_partial(mail: RawMail, route: Route) -> PartialParse:
         fields["demarcation_info"] = extract_text(mail.body_html or mail.body_text)[:1000]
     if route is Route.FOC:
         fields["foc_statement"] = _foc_statement(extract_text(mail.body_html or mail.body_text))
-    missing, invalid = check_fields(route, order_number, fields)
+    customer_email = is_customer_email(route, mail.subject)
+    missing, invalid = check_fields(route, order_number, fields, customer_email)
     # Columns in the email's order (first label per field), for the case / position check.
     found: dict[str, str] = {}
     for key, (label, _) in labeled.items():
         name = "order_number" if key == "ordernumber" else TABLE_LABELS.get(key)
         if name:
             found.setdefault(name, label)
-    layout = layout_changes(route, list(found.items()))
-    return PartialParse(route, order_number, fields, sources, missing, invalid, layout=layout)
+    layout = layout_changes(route, list(found.items())) if customer_email else []
+    return PartialParse(route, order_number, fields, sources, missing, invalid, layout=layout,
+                        customer_email=customer_email)
 
 
 def _salesforce_fields(mail: RawMail) -> tuple[str, dict[str, str]]:

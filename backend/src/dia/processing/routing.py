@@ -23,6 +23,17 @@ GATE_SUBJECT_KEYWORDS = (
 )
 
 
+EXTERNAL_CCD_PREFIX = "[external] customer commit date"
+
+
+def is_customer_email(route: Route, subject: str) -> bool:
+    """False for internal / revised commit-date emails: they only update ServiceNow, so the customer
+    template's columns, the layout check and the AI scan do not apply to them."""
+    if route is not Route.CUSTOMER_COMMIT_DATE:
+        return True
+    return subject.strip().lower().startswith(EXTERNAL_CCD_PREFIX)
+
+
 def _passes_gate(subject: str, sender: str) -> bool:
     from_order_or_crr = ORDER_SPECIALIST in sender or CARE_RESPONSE_ROUTING in sender
     if from_order_or_crr and (

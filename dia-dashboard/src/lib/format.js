@@ -66,14 +66,16 @@ const layoutKinds = (detail) =>
   [...new Set((detail || "").replace(/^Column label change:\s*/, "").split("; ").map((part) => LAYOUT_KINDS[part.split(":")[0]]).filter(Boolean))].join(" / ") ||
   "label or position";
 
+const SYSTEM_SENT_DETAILS = new Set(["System has sent and updated", "Sent by system: values filled from ServiceNow"]);
+
 /** Status badge text, tone (badge colour) and the human reason shown in tables. */
 export function describeMail(mail) {
   const reason = mail.failure_reason;
   switch (mail.status) {
     case "SENT":
-      // Same text as SYSTEM_SENT in backend/src/dia/history.py.
-      if (mail.failure_detail === "Sent by system: values filled from ServiceNow")
-        return { label: "Sent", tone: "sent", reason: "Workflow finished · system sent and updated" };
+      // SYSTEM_SENT in backend/src/dia/history.py (and its older wording, on mails sent before it changed).
+      if (SYSTEM_SENT_DETAILS.has(mail.failure_detail))
+        return { label: "Sent", tone: "sent", reason: "System has sent and updated" };
       return { label: "Sent", tone: "sent", reason: "Workflow finished · systems updated" };
     case "SENDING":
       return { label: "Sending", tone: "pend", reason: "Being delivered" };

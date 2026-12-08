@@ -39,12 +39,20 @@ EXPECTED_COLUMNS: dict[Route, tuple[tuple[str, str], ...]] = {
         ("order_number", "Order Number"),
         ("service_location", "Service Location"),
     ),
+    # As in Lumen's real "Customer commit date set" email ("Order and billing information" / "Service information").
+    Route.CUSTOMER_COMMIT_DATE: (
+        ("order_number", "Order number"),
+        ("customer_name", "Customer name"),
+        ("service_location", "Service location"),
+        ("customer_commit_date", "Customer commit date"),
+    ),
+    # As in Lumen's real Connection Notice email ("Order and billing information" / "Service information").
     Route.CONNECTION_NOTICE: (
-        ("customer_name", "Customer Name"),
-        ("order_number", "Order Number"),
-        ("service_location", "Service Location"),
+        ("order_number", "Order number"),
+        ("customer_name", "Customer name"),
+        ("service_location", "Service location"),
         ("service_id", "Service ID"),
-        ("service_commencement_date", "Service Commencement Date"),
+        ("service_commencement_date", "Service commencement date"),
     ),
 }
 

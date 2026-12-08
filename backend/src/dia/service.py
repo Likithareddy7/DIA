@@ -13,6 +13,7 @@ from dia.domain import FailureReason, MailRecord, MailStatus, ParsedMail, RawMai
 from dia.history import SERVICENOW_UPDATED, record_outcome, record_snow_updates
 from dia.processing.fields import FieldError
 from dia.processing.parse import check_fields
+from dia.processing.routing import is_customer_email
 from dia.integrations.json_store import JsonStore
 from dia.integrations.servicenow import LiveServiceNow, MockServiceNow, ServiceNowClient
 from dia.integrations.sharepoint import LiveSharePoint, MockSharePoint, SharePointClient
@@ -221,8 +222,34 @@ def servicenow_order(settings: Settings, repository: MailRepository, message_id:
         updated_by=order.get("sys_updated_by"),
         fields=[{"name": name, "label": label, "value": str(order.get(name) or "")} for name, label in shown],
         note_matches=(notes.strip() == (last["detail"] or "").strip()) if last else None,
+        replaced_by=_later_note(repository, message_id, order_number, last, notes),
     )
     return result
+
+
+def _later_note(
+    repository: MailRepository, message_id: str, order_number: str, last: dict[str, Any] | None, notes: str
+) -> dict[str, Any] | None:
+    """When a later email for the same order wrote the order notes ServiceNow shows now, that email.
+
+    The order notes field holds one note, so e.g. an IP Config note is replaced when the order's Commit
+    Date email is sent afterwards. That is expected, not an update that failed.
+    """
+    if not last:
+        return None
+    newest = repository.last_order_event(order_number, SERVICENOW_UPDATED)
+    if not newest or newest["message_id"] == message_id or newest["at"] < last["at"]:
+        return None
+    if notes.strip() != (newest["detail"] or "").strip():
+        return None
+    other = repository.get_mail(newest["message_id"])
+    return {
+        "message_id": newest["message_id"],
+        "at": newest["at"],
+        "note": newest["detail"],
+        "category": other.category if other else None,
+        "subject": other.subject if other else None,
+    }
 
 
 def can_retry(record: MailRecord | None, has_review: bool) -> bool:
@@ -310,7 +337,7 @@ def edit_fields(
         sources[name] = "Entered by reviewer"
     ai_fields = [name for name in ai_fields if name not in cleaned]  # a reviewer's value replaces the AI's
     ai_disagree = {name: value for name, value in ai_disagree.items() if name not in cleaned}
-    missing, invalid = check_fields(route, order_number, fields)
+    missing, invalid = check_fields(route, order_number, fields, is_customer_email(route, record.subject))
     parsed_data.update(order_number=order_number, fields=fields, sources=sources, missing=missing, invalid=invalid,
                        ai_fields=ai_fields, ai_disagree=ai_disagree)
     repository.add_event(message_id, datetime.now(), "FIELDS_EDITED",

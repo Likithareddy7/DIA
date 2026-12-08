@@ -31,12 +31,13 @@ def outcome_event(record: MailRecord) -> tuple[str, str | None, str | None]:
         return kind, reason, record.failure_detail
     if status is MailStatus.SENT:
         if record.failure_detail == SYSTEM_SENT:
-            return "COMPLETED", None, "Workflow finished: system sent and updated"
+            return "COMPLETED", None, "Workflow finished: system has sent and updated"
         return "COMPLETED", None, "Workflow finished: mail sent (where the template sends one) and systems updated"
     return status.value, reason, record.failure_detail
 
 
-SYSTEM_SENT = "Sent by system: values filled from ServiceNow"
+# Detail stored on a SENT mail that DIA sent on its own or with values it filled (shown in the Sent table).
+SYSTEM_SENT = "System has sent and updated"
 
 
 SERVICENOW_UPDATED = "SERVICENOW_UPDATED"

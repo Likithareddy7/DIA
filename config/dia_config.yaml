@@ -75,10 +75,11 @@ review:
     TECHNICAL_DISPATCH: 2
     CONNECTION_NOTICE: 3      # order activated
 
-# Templates DIA processes. Demo: IP Config and Connection Notice. Other Lumen emails are ignored (not stored,
+# Templates DIA processes. Demo: Customer Commit Date, IP Config and Connection Notice. Other Lumen emails are ignored (not stored,
 # not answered), and the dashboard shows only these templates. Remove the list (or leave it empty) to process every template:
 #   ORDER_CONFIRMATION, CUSTOMER_COMMIT_DATE, IP_CONFIG, FOC, TECHNICAL_DISPATCH, CONNECTION_NOTICE,
 #   CUSTOMER_DELAY, DEMARCATION_INFO, SALESFORCE_FALLOUT
 enabled_templates:
+  - CUSTOMER_COMMIT_DATE
   - IP_CONFIG
   - CONNECTION_NOTICE

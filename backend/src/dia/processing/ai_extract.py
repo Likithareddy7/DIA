@@ -37,10 +37,11 @@ from dia.processing.layout import column_fields
 log = logging.getLogger(__name__)
 
 # Customer-email routes for which DIA uses AI to find and validate template values.
-# Routes that update ServiceNow directly (internal commit dates, customer delay, demarcation,
-# Salesforce) are intentionally rule-based and never use the AI.
+# Routes that update ServiceNow directly (customer delay, demarcation, Salesforce) are intentionally
+# rule-based and never use the AI. Internal commit-date emails are skipped too (routing.is_customer_email).
 AI_ROUTES: frozenset[Route] = frozenset(
-    {Route.ORDER_CONFIRMATION, Route.IP_CONFIG, Route.FOC, Route.TECHNICAL_DISPATCH, Route.CONNECTION_NOTICE}
+    {Route.ORDER_CONFIRMATION, Route.CUSTOMER_COMMIT_DATE, Route.IP_CONFIG, Route.FOC, Route.TECHNICAL_DISPATCH,
+     Route.CONNECTION_NOTICE}
 )
 
 # Values each customer template needs from the Lumen email, order number included (see layout.py).

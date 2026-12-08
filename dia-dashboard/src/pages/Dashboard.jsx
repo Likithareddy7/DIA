@@ -8,7 +8,8 @@ import { useToast } from "../components/ToastProvider.jsx";
 import { formatDateTime, formatNumber, REASON_LABELS, TEMPLATE_LABELS, TEMPLATE_ORDER } from "../lib/format.js";
 import { useAsync } from "../lib/useAsync.js";
 
-const TONE_COLOR = { fall: "#DC2626", pend: "#F59E0B", mis: "#7C3AED" };
+// Bar colours: the theme danger red, mustard for pending review, purple for mismatch.
+const TONE_COLOR = { fall: "#DC3545", pend: "#F59E0B", mis: "#7C3AED" };
 
 function StatusStrip({ system }) {
   if (!system) return null;
@@ -95,7 +96,6 @@ function ByTemplate({ templates, onPick }) {
           })}
         </tbody>
       </table>
-      <p className="muted small pad-title">Click a number to open those emails.</p>
     </section>
   );
 }

@@ -257,14 +257,28 @@ def test_model_error_leaves_the_mail_for_a_reviewer(settings, store, repository)
 
 
 def test_ai_is_not_used_for_routes_that_update_servicenow_directly(settings, store, repository):
+    # An internal commit-date email (no "[External]") only updates ServiceNow, so the AI does not scan it.
     sample = next(s for s in build_catalog() if s.family == "customer_commit_date")
     html = re.sub(r"<td>Customer Commit Date</td>", "<td>Committed on</td>", sample.html, flags=re.I)
-    raw = RawMail("ccd", sample.subject, sample.sender, datetime(2026, 11, 23, 9, 0), ("dia-inbox@dia.local",),
+    internal_subject = re.sub(r"^\[External\]\s*", "", sample.subject)
+    raw = RawMail("ccd", internal_subject, sample.sender, datetime(2026, 11, 23, 9, 0), ("dia-inbox@dia.local",),
                   body_text=sample.text, body_html=html)
     llm = FakeLlm(_answer())
     record = _run(settings, store, repository, raw, llm)
     assert record.failure_reason is FailureReason.MISSING_FIELD  # the value really is missing
+    assert record.failure_detail == "missing customer_commit_date"  # template columns are not asked for
     assert llm.prompts == []
+
+
+def test_external_commit_date_email_is_scanned_like_the_other_customer_templates(settings, store, repository):
+    sample = next(s for s in build_catalog() if s.family == "customer_commit_date")
+    assert sample.subject.startswith("[External] Customer Commit Date")
+    raw = RawMail("ccd-ext", sample.subject, sample.sender, datetime(2026, 11, 23, 9, 0), ("dia-inbox@dia.local",),
+                  body_text=sample.text, body_html=sample.html)
+    llm = FakeLlm(_answer())
+    _run(settings, store, repository, raw, llm)
+    assert len(llm.prompts) == 1
+    assert "customer_commit_date" in llm.prompts[0] and "service_location" in llm.prompts[0]
 
 
 def test_explicit_approval_requirement_still_holds_a_valid_ai_value(settings, store, repository):
@@ -395,3 +409,24 @@ def test_claude_without_a_key_fails_clearly(monkeypatch, settings):
     result = finder.find(raw, ["customer_lan_ip"], lambda name, value: None)
     assert result.error == "no Anthropic API key: set ANTHROPIC_API_KEY in the .env file"
     assert finder.healthy() is False
+
+
+def test_revised_commit_date_email_only_updates_servicenow_like_the_flow(settings, store, repository):
+    # Power Automate: a "Customer Commit Date" subject that does not start with "[External] Customer Commit Date"
+    # sets the new date, u_s_rcrd_proc_status = 1 and a "Revised CCD update" note; no customer mail, no flag.
+    sample = next(s for s in build_catalog() if s.family == "customer_commit_date")
+    html = re.sub(r"(<tr>\s*<td>Customer Commit Date</td>)",
+                  r"<tr><td>Original Customer Commit Date</td><td>11/30/2026 09:00:00</td></tr>\1", sample.html,
+                  count=1, flags=re.I)
+    subject = sample.subject.replace("[External] Customer Commit Date", "[External] Revised Customer Commit Date")
+    raw = RawMail("ccd-rev", subject, sample.sender, datetime(2026, 11, 23, 9, 0), ("dia-inbox@dia.local",),
+                  body_text=sample.text, body_html=html)
+    _run(settings, store, repository, raw, None)
+
+    order = next(r for r in store.collection("servicenow") if r.get("u_opportunityid") == sample.order)
+    assert order["u_s_rcrd_proc_status"] == "1"
+    assert order["u_m_cust_commit_date"].startswith("2026-12-1")  # the new date, not the original 11/30
+    assert order["u_m_order_notes"].startswith("Revised CCD update with Commit Date of 12/1")
+    assert repository.list_sent_emails(raw.message_id) == []
+    flags = next((r for r in store.collection("sharepoint") if r.get("Title") == sample.order), {})
+    assert not flags.get("CCDEmail")

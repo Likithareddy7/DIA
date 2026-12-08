@@ -176,7 +176,7 @@ class Pipeline:
         A value the rules missed is filled from the AI (ai_fields). A value both found, but differently,
         keeps the rules' value and is recorded in ai_disagree for a reviewer.
         """
-        if self._ai is None or route not in AI_ROUTES:
+        if self._ai is None or route not in AI_ROUTES or not partial.customer_email:
             return None
         wanted = list(dict.fromkeys([*TEMPLATE_FIELDS.get(route, ()), *partial.missing]))
         result = self._ai.find(raw, wanted, check_value)
@@ -193,7 +193,7 @@ class Pipeline:
                 partial.fields[name] = finding.value
             partial.sources[name] = finding.label or "(label not given)"
             partial.ai_fields.append(name)
-        partial.missing, partial.invalid = check_fields(route, partial.order_number, partial.fields)
+        partial.missing, partial.invalid = check_fields(route, partial.order_number, partial.fields, partial.customer_email)
         return result
 
     def _system_fill(self, route: Route, partial: PartialParse) -> dict[str, Any] | None:
@@ -207,7 +207,7 @@ class Pipeline:
             return None  # no order: the mail waits for a fix, as before
         partial.system_fields = fill_from_order(partial.fields, partial.sources, partial.missing, order)
         if partial.system_fields:
-            partial.missing, partial.invalid = check_fields(route, partial.order_number, partial.fields)
+            partial.missing, partial.invalid = check_fields(route, partial.order_number, partial.fields, partial.customer_email)
         return order
 
 
