@@ -115,7 +115,7 @@ python -m dia serve
 |---|---|
 | `python -m pip install -e ".[dev]"` | Installs the `dia` package in editable mode (changes to `src\` take effect at once) plus the test tools (`pytest`, `httpx`). It reads `pyproject.toml`, which lists the runtime dependencies (FastAPI, uvicorn, PyYAML). |
 | `python -m pytest` | Runs `tests\test_pipeline.py`. It runs all 28 samples through the real pipeline and checks each outcome, the rerun skip, and the routing cases. |
-| `python -m dia send-samples` | Sends the 28 sample mails through MailDev SMTP to `dia-inbox@dia.local`. Needs MailDev running. |
+| `python -m dia send-samples` | Sends sample mails for enabled templates through MailDev SMTP to `dia-inbox@dia.local`; includes the attached-style Lumen Order Confirmation sample when that route is enabled. Needs MailDev running. |
 | `python -m dia send-html` | Sends each top-level `.html` file in `data\mail_queue` to the MailDev DIA inbox. The filename (without `.html`) is the subject; successfully sent files move to `data\mail_queue\sent` to prevent sending them again. |
 | `python -m dia run --reset` | Clears the SQLite DB and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, and automatically sends eligible outbound mail. |
 | `python -m dia run --reset --auto-send` | Legacy alias; eligible mail is already sent automatically by default. The sample result is `SENT 21, FAILED 7`. |
@@ -154,9 +154,9 @@ Code layout (`dia-dashboard\src`): `pages\` holds the screens, `components\` the
 | **Fallout view** | What happened, how to resolve, a resolution note, and Retry. |
 | **ServiceNow checks / SharePoint tracker / Email templates / Audit log** | Comparisons, the tracking list, the outbound templates as stored, and every event. |
 
-### Demo: IP Config only
+### Demo: Enabled customer updates
 
-`enabled_templates` at the end of `config\dia_config.yaml` lists the templates DIA processes; the demo lists only `IP_CONFIG`. Lumen emails for other templates are ignored (not stored, not answered; Run now reports how many), `python -m dia send-samples` sends only the IP Config samples, and the dashboard's template filters, counts and Templates page show only IP Config (plus the fallout alert, which still goes out when an IP Config order is not in ServiceNow). Remove the list to process every template again.
+`enabled_templates` at the end of `config\dia_config.yaml` lists the templates DIA processes; the demo enables Order Confirmation, Customer Commit Date, IP Config, and Connection Notice. Lumen emails for other templates are ignored (not stored, not answered; Run now reports how many), and the dashboard's template filters, counts, and Templates page show only the enabled templates (plus the fallout alert for an order that is not in ServiceNow). Remove the list to process every template again.
 
 ### Run now (demo flow)
 
@@ -182,6 +182,7 @@ Settings: the `review` section of `config\dia_config.yaml` (email levels).
 - **Missing or malformed values go to review, not to FAILED.** A missing required column, an IP value that is not an address or network, or a date that cannot be read leaves the email `PENDING` with the reason (a blank value the ServiceNow order form has is filled by the system instead, see above). The reviewer enters the value (from the order form or Lumen) and saves; after validation and successful ServiceNow/duplicate checks, DIA sends it automatically. Nothing is guessed.
 - **Higher-level emails make lower-level ones unnecessary.** Levels per order (`review.email_levels`): 1 Order Confirmation; 2 Customer Commit Date, IP Config, FOC, Technician Dispatch; 3 Connection Notice. If a higher-level email was already sent for the order (its SharePoint flag is set), a lower-level email is not sent: status Skipped, reason `SUPERSEDED` ("Connection Notice already sent for this order, so the IP Config email is not needed"). Emails of the same level are all sent. The check runs again at Approve & send, so an email waiting in the queue is not sent once a higher-level one went out.
 - **Fallout alerts go out at once.** When the order is not in ServiceNow, the internal fallout alert is sent immediately (it does not wait for approval) and the email is `FAILED` / `ORDER_NOT_FOUND`. After the order form is fixed, **Retry** runs the workflow again; if all checks pass, the customer email sends automatically. A retry never sends the alert a second time.
+- **Order Confirmation validates the customer name and service location against ServiceNow.** The Lumen order number is the lookup key; a customer name or normalized location mismatch (or a missing ServiceNow value) blocks the customer email. The outgoing confirmation uses the customer name and address from the ServiceNow order, BCCs `notifications.order_confirmation_bcc` plus the ServiceNow sales contact, then records the confirmation date, processing status, notes, and SharePoint sent flag.
 - **Retry** is also allowed for mismatches. It stays blocked for `STORE_ERROR` and `SEND_ERROR`, which may have partly completed; close those with a note instead.
 - **SharePoint row:** every customer template now finds or creates the order's tracking row (before, only IP Config created it, so other templates failed on a new order).
 - **History:** every processing result and reviewer action is written to the `events` table, and every sent email (with its HTML) to `sent_emails`. Monthly counts use these, so a fallout that was later fixed still counts as a fallout.

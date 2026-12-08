@@ -21,6 +21,7 @@ from dia.processing.compare import IP_CONFIG_FIELDS, compare_with_order, not_mat
 from dia.processing.fields import FieldError, format_for_display, parse_datetime
 from dia.processing.html_extract import extract_text
 from dia.processing.routing import EXTERNAL_CCD_PREFIX
+from dia.processing.system_fill import site_address, system_value
 from dia.rendering import TEMPLATE_BY_ROUTE, render
 
 FALLOUT_TEMPLATE = "AutomationFallout_Salesforce.html"
@@ -131,9 +132,9 @@ def _failed(reason: FailureReason, detail: str) -> Outcome:
     return Outcome(MailStatus.FAILED, reason, detail)
 
 
-def _not_matched(checks: list[FieldCheck]) -> Outcome:
+def _not_matched(checks: list[FieldCheck], *, require_servicenow: bool = False) -> Outcome:
     """The mail values do not match ServiceNow, so nothing is sent. Blank ServiceNow values count as missing."""
-    mismatched = not_matching(checks)
+    mismatched = not_matching(checks, require_servicenow=require_servicenow)
     reason = (
         FailureReason.MISSING_FIELD
         if any(check.result is CheckResult.MISSING for check in mismatched)
@@ -340,8 +341,9 @@ class Workflow:
             )
 
         checks = compare_with_order(route, parsed.fields, order)
-        if not_matching(checks):
-            return _not_matched(checks)
+        require_servicenow = route is Route.ORDER_CONFIRMATION
+        if not_matching(checks, require_servicenow=require_servicenow):
+            return _not_matched(checks, require_servicenow=require_servicenow)
 
         context = self._context(route, parsed, raw, order)
         html = render(TEMPLATE_BY_ROUTE[route], context)
@@ -352,7 +354,12 @@ class Workflow:
         else:
             customer = str(order.get(CUSTOMER_EMAIL_FIELD) or "").strip()
             sales = str(order.get(SALES_CONTACT_FIELD) or "").strip()
-            bcc = self._settings.email_bcc + ((sales,) if sales else ())
+            internal_bcc = (
+                self._settings.order_confirmation_bcc
+                if route is Route.ORDER_CONFIRMATION
+                else self._settings.email_bcc
+            )
+            bcc = internal_bcc + ((sales,) if sales else ())
             if not customer:
                 # Not sent, but keep the Brightspeed email (no To address) so the dashboard can preview it.
                 preview = OutboundMail(
@@ -421,7 +428,10 @@ class Workflow:
             "COPYRIGHTS": str(self._settings.copyright_year),
         }
         if route is Route.ORDER_CONFIRMATION:
-            return common | {"GET_SITE_ADDRESS": f.get("service_location", "")}
+            return common | {
+                "GET_CUSTOMER_NAME": system_value("customer_name", order),
+                "GET_SITE_ADDRESS": site_address(order),
+            }
         if route is Route.CUSTOMER_COMMIT_DATE:
             return common | {"ON_Service_Location": f.get("service_location", ""), "ON_CCD": f["customer_commit_date"]}
         if route is Route.IP_CONFIG:
@@ -460,6 +470,7 @@ class Workflow:
                 "u_m_order_confirmation_date": _snow(now),
                 "u_m_order_notes": order_note(route, by_system),
                 WORK_NOTES_FIELD: f"Order Confirmation notification {work_note_sent(by_system)} on {format_for_display(now)}",
+                "u_s_rcrd_proc_status": "1",
             }
         if route is Route.CUSTOMER_COMMIT_DATE:
             ccd = self._date(parsed, "customer_commit_date")

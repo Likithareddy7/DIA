@@ -17,9 +17,27 @@ truststore.inject_into_ssl()
 from dia.config import CONFIG_ENV_VAR, load_settings
 from dia.html_mail import send_html_files
 from dia.integrations.servicenow import ServiceNowAuthError
-from dia.samples import build_catalog, send_samples, write_eml_files, write_html_files
+from dia.samples import (
+    SampleMail,
+    build_catalog,
+    build_lumen_order_confirmation_sample,
+    send_samples,
+    write_eml_files,
+    write_html_files,
+)
 from dia.domain import Route
 from dia.service import enabled_routes, run_pipeline
+
+
+def _sample_catalog(routes: frozenset[Route] | None) -> list[SampleMail]:
+    catalog = build_catalog()
+    if routes is None or Route.ORDER_CONFIRMATION in routes:
+        lumen_sample = build_lumen_order_confirmation_sample()
+        catalog = [
+            lumen_sample if sample.family == "order_confirmation" and sample.variant == 1 else sample
+            for sample in catalog
+        ]
+    return [sample for sample in catalog if routes is None or Route(sample.family.upper()) in routes]
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -33,7 +51,7 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--auto-send", action="store_true",
                      help="(legacy; eligible outbound mails are sent automatically by default)")
 
-    commands.add_parser("send-samples", help="send the 28 sample mails to the DIA mailbox on MailDev")
+    commands.add_parser("send-samples", help="send sample mails for enabled templates to the DIA mailbox on MailDev")
 
     send_html = commands.add_parser("send-html", help="send queued .html files to the DIA mailbox on MailDev")
     send_html.add_argument("--folder", help="folder containing HTML files (default: configured data/mail_queue)")
@@ -75,8 +93,7 @@ def main(argv: list[str] | None = None) -> int:
               f"ignored_other_templates={summary.ignored_other_templates} by_status={summary.by_status}")
     elif args.command == "send-samples":
         routes = enabled_routes(settings)
-        catalog = [s for s in build_catalog() if routes is None or Route(s.family.upper()) in routes]
-        sent = send_samples(settings, catalog)
+        sent = send_samples(settings, _sample_catalog(routes))
         print(f"sent {sent} sample mails to {settings.maildev.dia_folder_address} via MailDev SMTP")
     elif args.command == "send-html":
         folder = Path(args.folder) if args.folder else settings.html_mail_dir
@@ -91,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         return _ai_check(settings)
     elif args.command == "write-samples":
         out = Path(args.out) if args.out else settings.outbox_dir.parent / "samples"
-        paths = write_eml_files(out, build_catalog(), settings.maildev.dia_folder_address)
+        paths = write_eml_files(out, _sample_catalog(None), settings.maildev.dia_folder_address)
         print(f"wrote {len(paths)} .eml files to {out}")
     elif args.command == "write-html":
         out = Path(args.folder) if args.folder else settings.html_mail_dir

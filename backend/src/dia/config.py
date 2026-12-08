@@ -69,6 +69,7 @@ class Settings:
     from_address: str
     fallout_recipients: tuple[str, ...]
     email_bcc: tuple[str, ...]
+    order_confirmation_bcc: tuple[str, ...]
     internal_recipients: tuple[str, ...]
     copyright_year: int
     integrations: IntegrationSettings
@@ -106,6 +107,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
         from_address=notifications["from_address"],
         fallout_recipients=tuple(notifications["fallout_recipients"]),
         email_bcc=tuple(notifications["email_bcc"]),
+        order_confirmation_bcc=tuple(notifications.get("order_confirmation_bcc", notifications["email_bcc"])),
         internal_recipients=tuple(notifications["internal_recipients"]),
         copyright_year=int(notifications["copyright_year"]),
         integrations=IntegrationSettings(

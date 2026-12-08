@@ -279,6 +279,42 @@ def build_catalog() -> list[SampleMail]:
     ]
 
 
+def build_lumen_order_confirmation_sample(number: int = 5) -> SampleMail:
+    """Build the attached Lumen Order Confirmation example for MailDev and focused tests."""
+    order = "13679"
+    customer = "CONNECT HOLDING LLC"
+    location = "M L KING RD, Floor 1 Room TELCO ALICEVILLE 35442 USA"
+    html = _table(
+        [
+            ("Order number", order),
+            ("Customer name", customer),
+            ("Customer number", "3-ZR8RESTBVJRJWP"),
+            ("Customer PON", order),
+            ("Billing account name", customer),
+            ("Billing account number", "0205323433585"),
+            ("Service location", location),
+            ("Product", "Dedicated Internet Access"),
+            ("Service ID", "41413259"),
+            ("Service order number", "BRSPD13679/41413259"),
+        ]
+    )
+    return SampleMail(
+        number=number,
+        family="order_confirmation",
+        variant=1,
+        sender=ORDER_SPECIALIST,
+        subject="[External] Order Confirmation | CONNECT HOLDING LLC | BRSPD13679",
+        order=order,
+        customer=customer,
+        location=location,
+        service_id="41413259",
+        text="",
+        html=html,
+        expected_status="SENT",
+        expected_reason=None,
+    )
+
+
 def _address_columns(location: str) -> dict[str, str]:
     """'100 Main St, Dallas, TX 75201' -> the order form's street, city, state and zip columns."""
     street, city, region = (part.strip() for part in location.split(",", 2))
@@ -310,11 +346,28 @@ def seed_mock_store(store: JsonStore, catalog: list[SampleMail]) -> None:
         order_record = {
             "sys_id": f"SYS-{sample.order}",
             "u_opportunityid": sample.order,
-            "u_contactemail": f"customer.{sample.order.lower()}@example.com",
-            "u_brspsalescontactemail": "sales.contact@example.com",
+            "u_contactemail": (
+                "customer@acmetest.com"
+                if sample.family == "order_confirmation" and sample.order == "13679"
+                else f"customer.{sample.order.lower()}@example.com"
+            ),
+            "u_brspsalescontactemail": (
+                "salesrep@brightspeedtest.com"
+                if sample.family == "order_confirmation" and sample.order == "13679"
+                else "sales.contact@example.com"
+            ),
             "u_m_order_notes": "",
             # Order-form site address and service ID: DIA fills a blank Service location / Service ID from these.
-            **_address_columns(sample.location),
+            **(
+                {
+                    "u_frm_l_street_address": "M L KING RD, Floor 1 Room TELCO",
+                    "u_frm_l_city": "ALICEVILLE",
+                    "u_frm_l_state_or_province": "",
+                    "u_frm_l_zip_or_postal_code": "35442",
+                }
+                if sample.family == "order_confirmation" and sample.order == "13679"
+                else _address_columns(sample.location)
+            ),
             "u_ln_serviceid": sample.service_id.removeprefix("BSPD/"),
             "u_frm_o_customer_name": sample.customer,
         }

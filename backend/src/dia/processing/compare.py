@@ -49,6 +49,7 @@ SERVICE_LOCATION_COLUMNS: tuple[str, ...] = (
 SERVICE_LOCATION_LABEL = "Service Location"
 
 COMPARED_FIELDS: dict[Route, tuple[tuple[str, str, str], ...]] = {
+    Route.ORDER_CONFIRMATION: (("customer_name", "Customer Name", "u_frm_o_customer_name"),),
     Route.IP_CONFIG: HEADER_FIELDS + IP_CONFIG_FIELDS,
     Route.CONNECTION_NOTICE: CONNECTION_NOTICE_FIELDS,
 }
@@ -59,7 +60,13 @@ def compare_with_order(route: Route, fields: Mapping[str, str], order: Mapping[s
     checks: list[FieldCheck] = []
     for field, label, column in COMPARED_FIELDS.get(route, ()):
         mail_value = str(fields.get(field, "")).strip()
-        servicenow_value = str(order.get(column) or "").strip()
+        if route is Route.ORDER_CONFIRMATION and field == "customer_name":
+            servicenow_value = str(order.get(column) or "").strip()
+            if not servicenow_value:
+                column = "u_m_customer_name"
+                servicenow_value = str(order.get(column) or "").strip()
+        else:
+            servicenow_value = str(order.get(column) or "").strip()
         if not servicenow_value:
             result = CheckResult.MISSING
         elif mail_value.lower() == servicenow_value.lower():
@@ -67,13 +74,16 @@ def compare_with_order(route: Route, fields: Mapping[str, str], order: Mapping[s
         else:
             result = CheckResult.MISMATCH
         checks.append(FieldCheck(field, label, column, mail_value, servicenow_value, result))
-    if route is Route.CONNECTION_NOTICE:
+    if route in (Route.ORDER_CONFIRMATION, Route.CONNECTION_NOTICE):
         checks.append(_service_location_check(fields, order))
     return checks
 
 
 def _service_location_check(fields: Mapping[str, str], order: Mapping[str, Any]) -> FieldCheck:
     mail_value = str(fields.get("service_location", "")).strip()
+    state = str(order.get("u_frm_l_state_or_province") or "").strip()
+    if state:
+        mail_value = re.sub(rf"(?<!\w){re.escape(state)}(?!\w)", " ", mail_value, flags=re.IGNORECASE)
     servicenow_value = " ".join(
         str(order.get(column) or "").strip() for column in SERVICE_LOCATION_COLUMNS
     ).strip()
@@ -96,10 +106,11 @@ def normalize_address(value: str) -> str:
     return " ".join(words)
 
 
-def not_matching(checks: Sequence[FieldCheck]) -> list[FieldCheck]:
+def not_matching(checks: Sequence[FieldCheck], *, require_servicenow: bool = False) -> list[FieldCheck]:
     """The checks that stop the email: values that differ. Blank in ServiceNow stops it only when the email has
-    no value either."""
+    no value either, except when the route requires the value to come from ServiceNow."""
     return [
         check for check in checks
-        if check.result is CheckResult.MISMATCH or (check.result is CheckResult.MISSING and not check.mail_value)
+        if check.result is CheckResult.MISMATCH
+        or (check.result is CheckResult.MISSING and (not check.mail_value or require_servicenow))
     ]
