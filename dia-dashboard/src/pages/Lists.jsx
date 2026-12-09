@@ -33,9 +33,9 @@ export function ReviewQueue({ refreshKey }) {
   const ready = list.filter((m) => m.can_approve).length;
   return (
     <>
-      <PageHeader title="Review queue" subtitle={`All open items, whatever their date · ${ready} ready to approve · ${list.length - ready} need a fix or a check`} />
+      <PageHeader title="Review Queue" subtitle={`All open items, whatever their date · ${ready} ready to approve · ${list.length - ready} need a fix or a check`} />
       <ErrorBanner error={mails.error} onRetry={mails.reload} />
-      <MailTable mails={mails.data} loading={mails.loading} title="Waiting for a reviewer" emptyText="Nothing is waiting for review." />
+      <MailTable mails={mails.data} loading={mails.loading} title="Waiting for a Reviewer" emptyText="Nothing is waiting for review." />
     </>
   );
 }
@@ -47,7 +47,7 @@ export function Fallouts({ refreshKey }) {
     <>
       <PageHeader title="Fallouts" subtitle="Orders that could not be found in ServiceNow. Fix the order form, then retry." />
       <ErrorBanner error={mails.error} onRetry={mails.reload} />
-      <MailTable mails={mails.data ? fallouts : null} loading={mails.loading} title="Open fallouts" emptyText="No open fallouts." showFilters={false}
+      <MailTable mails={mails.data ? fallouts : null} loading={mails.loading} title="Open Fallouts" emptyText="No open fallouts." showFilters={false}
         footer={(n) => `${n} open fallout${n === 1 ? "" : "s"}, whatever their date`} />
     </>
   );
@@ -57,7 +57,7 @@ export function SentEmails({ range, setRange }) {
   const mails = useAsync(() => api.mails(range, { status: "SENT" }), [range.start, range.end]);
   return (
     <>
-      <PageHeader title="Sent emails" subtitle="Workflows that finished. Inspect shows exactly what went out.">
+      <PageHeader title="Sent Emails" subtitle="Workflows that finished. Inspect shows exactly what went out.">
         <DateRangePicker range={range} onChange={setRange} />
       </PageHeader>
       <ErrorBanner error={mails.error} onRetry={mails.reload} />
@@ -70,7 +70,7 @@ export function ServiceNowChecks({ range, setRange }) {
   const rows = useAsync(() => api.comparisons(range), [range.start, range.end]);
   return (
     <>
-      <PageHeader title="ServiceNow checks" subtitle="Values in Lumen emails compared with the DIA order form, before anything is sent.">
+      <PageHeader title="ServiceNow Checks" subtitle="Values in Lumen emails compared with the DIA order form, before anything is sent.">
         <DateRangePicker range={range} onChange={setRange} />
       </PageHeader>
       <ErrorBanner error={rows.error} onRetry={rows.reload} />
@@ -80,7 +80,7 @@ export function ServiceNowChecks({ range, setRange }) {
         ) : (
           <div className="table-scroll">
             <table className="data-table" style={{ minWidth: 860 }}>
-              <thead><tr><th>Received</th><th>Email</th><th>Field</th><th>In the email</th><th>In ServiceNow</th><th>Result</th></tr></thead>
+              <thead><tr><th>Received</th><th>Email</th><th>Field</th><th>In the Email</th><th>In ServiceNow</th><th>Result</th></tr></thead>
               <tbody>
                 {rows.data.map((r) => (
                   <tr key={`${r.message_id}-${r.field}`} className={r.result === "MATCH" ? "" : "row-mis"}>
@@ -88,8 +88,8 @@ export function ServiceNowChecks({ range, setRange }) {
                     <td><a href={`#/mail/${encodeURIComponent(r.message_id)}`} className="reason" title={r.subject}>{r.subject}</a></td>
                     <td>{r.label}<div className="muted small">{r.servicenow_column}</div></td>
                     <td className="num">{r.mail_value || <span className="muted">—</span>}</td>
-                    <td className="num">{r.servicenow_value || <span className="muted">blank</span>}</td>
-                    <td><StatusBadge tone={r.result === "MATCH" ? "sent" : r.result === "MISSING" ? "info" : "mis"}>{r.result === "MATCH" ? "Match" : r.result === "MISSING" ? "Blank in ServiceNow · Lumen value used" : "Differs"}</StatusBadge></td>
+                    <td className="num">{r.servicenow_value || <span className="muted">empty</span>}</td>
+                    <td><StatusBadge tone={r.result === "MATCH" ? "sent" : r.result === "MISSING" ? "info" : "mis"}>{r.result === "MATCH" ? "Match" : r.result === "MISSING" ? "Empty in ServiceNow · Lumen Value Used" : "Differs"}</StatusBadge></td>
                   </tr>
                 ))}
               </tbody>
@@ -113,13 +113,13 @@ export function SharePointTracker() {
   const d = data.data;
   return (
     <>
-      <PageHeader title="SharePoint tracker" subtitle={d ? `List “${d.list || "mock"}” · ${d.mode === "live" ? "live SharePoint" : "mock data"} · one row per order; a ticked flag means that email was already sent` : "Loading…"} />
+      <PageHeader title="SharePoint Tracker" subtitle={d ? `List “${d.list || "mock"}” · ${d.mode === "live" ? "live SharePoint" : "mock data"} · one row per order; a ticked flag means that email was already sent` : "Loading…"} />
       <ErrorBanner error={data.error} onRetry={data.reload} />
       <section className="card table-card">
         {!d ? <div className="pad"><SkeletonBlock lines={5} /></div> : !d.rows.length ? <EmptyState title="The list is empty" /> : (
           <div className="table-scroll">
             <table className="data-table" style={{ minWidth: 1100 }}>
-              <thead><tr><th>ID</th>{d.columns.map((c) => <th key={c}>{c === "Title" ? "Order no." : c}</th>)}</tr></thead>
+              <thead><tr><th>ID</th>{d.columns.map((c) => <th key={c}>{c === "Title" ? "Order No." : c}</th>)}</tr></thead>
               <tbody>
                 {d.rows.map((row) => (
                   <tr key={row.ID}>
@@ -143,13 +143,13 @@ export function Templates() {
   const current = list.find((t) => t.name === selected) || list[0];
   return (
     <>
-      <PageHeader title="Email templates" subtitle="The approved Brightspeed templates. Values in @{…} are filled from the Lumen email and ServiceNow." />
+      <PageHeader title="Email Templates" subtitle="The approved Brightspeed templates. Values in @{…} are filled from the Lumen email and ServiceNow." />
       <ErrorBanner error={data.error} onRetry={data.reload} />
       <div className="templates-layout">
         <nav className="card template-list" aria-label="Templates">
           {list.map((t) => (
             <button key={t.name} className={`list-button ${current?.name === t.name ? "active" : ""}`} onClick={() => setSelected(t.name)}>
-              <span>{TEMPLATE_LABELS[t.route] === "Salesforce update" ? "Fallout alert (internal)" : TEMPLATE_LABELS[t.route]}</span>
+              <span>{TEMPLATE_LABELS[t.route] === "Salesforce Update" ? "Fallout Alert (Internal)" : TEMPLATE_LABELS[t.route]}</span>
               <span className="muted small">{t.name}</span>
             </button>
           ))}
@@ -171,7 +171,7 @@ export function AuditLog({ range, setRange }) {
   const shown = matching.slice(0, limit);
   return (
     <>
-      <PageHeader title="Audit log" subtitle="Everything DIA and reviewers did, newest first (up to 500 entries).">
+      <PageHeader title="Audit Log" subtitle="Everything DIA and reviewers did, newest first (up to 500 entries).">
         <DateRangePicker range={range} onChange={setRange} />
       </PageHeader>
       <ErrorBanner error={rows.error} onRetry={rows.reload} />
@@ -181,7 +181,7 @@ export function AuditLog({ range, setRange }) {
           <label className="field">
             <span>Event</span>
             <select value={kind} onChange={(e) => { setKind(e.target.value); setLimit(50); }}>
-              <option value="">All events</option>
+              <option value="">All Events</option>
               {Object.entries(EVENT_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
             </select>
           </label>
@@ -189,7 +189,7 @@ export function AuditLog({ range, setRange }) {
         {rows.loading && !rows.data ? <div className="pad"><SkeletonBlock lines={6} /></div> : !shown.length ? <EmptyState title="No events in this date range" /> : (
           <div className="table-scroll">
             <table className="data-table" style={{ minWidth: 900 }}>
-              <thead><tr><th>Time</th><th>Order no.</th><th>Template</th><th>Event</th><th>Detail</th><th /></tr></thead>
+              <thead><tr><th>Time</th><th>Order No.</th><th>Template</th><th>Event</th><th>Detail</th><th /></tr></thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id}>
@@ -198,7 +198,7 @@ export function AuditLog({ range, setRange }) {
                     <td>{TEMPLATE_LABELS[r.category] || <span className="muted">—</span>}</td>
                     <td className="nowrap">{EVENT_LABELS[r.kind] || r.kind}</td>
                     <td className="muted"><span className="reason" style={{ maxWidth: 340 }} title={humanize(r.detail)}>{["READY_FOR_APPROVAL", "COMPLETED"].includes(r.kind) ? "—" : humanize(r.detail) || "—"}</span></td>
-                    <td className="right"><a className="btn sm" href={`#/mail/${encodeURIComponent(r.message_id)}`}>Open email</a></td>
+                    <td className="right"><a className="btn sm" href={`#/mail/${encodeURIComponent(r.message_id)}`}>Open Email</a></td>
                   </tr>
                 ))}
               </tbody>

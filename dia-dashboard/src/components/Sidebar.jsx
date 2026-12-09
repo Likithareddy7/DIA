@@ -5,22 +5,22 @@ import { AlertIcon, DashboardIcon, DatabaseIcon, FileIcon, InboxIcon, ListIcon, 
 const GROUPS = [
   { label: "Overview", items: [{ route: "dashboard", label: "Dashboard", Icon: DashboardIcon }] },
   {
-    label: "Work queues",
+    label: "Work Queues",
     items: [
-      { route: "review", label: "Review queue", Icon: InboxIcon, count: "pending", countTone: "amber" },
+      { route: "review", label: "Review Queue", Icon: InboxIcon, count: "pending", countTone: "amber" },
       { route: "fallouts", label: "Fallouts", Icon: AlertIcon, count: "fallouts", countTone: "red" },
-      { route: "sent", label: "Sent emails", Icon: SendIcon },
+      { route: "sent", label: "Sent Emails", Icon: SendIcon },
     ],
   },
   {
     label: "Systems",
     items: [
-      { route: "servicenow", label: "ServiceNow checks", Icon: DatabaseIcon },
-      { route: "sharepoint", label: "SharePoint tracker", Icon: ListIcon },
-      { route: "templates", label: "Email templates", Icon: FileIcon },
+      { route: "servicenow", label: "ServiceNow Checks", Icon: DatabaseIcon },
+      { route: "sharepoint", label: "SharePoint Tracker", Icon: ListIcon },
+      { route: "templates", label: "Email Templates", Icon: FileIcon },
     ],
   },
-  { label: "Settings", items: [{ route: "audit", label: "Audit log", Icon: ListIcon }] },
+  { label: "Settings", items: [{ route: "audit", label: "Audit Log", Icon: ListIcon }] },
 ];
 
 export function Sidebar({ active, counts }) {

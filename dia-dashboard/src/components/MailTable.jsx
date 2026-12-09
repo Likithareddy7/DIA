@@ -7,9 +7,10 @@ import { describeMail, formatDateTime, rowAction, TEMPLATE_LABELS, TEMPLATE_ORDE
 // "open" matches what the dashboard's By template box counts as "Open now".
 const OPEN_STATUSES = new Set(["PENDING", "FAILED", "SENDING"]);
 const STATUS_FILTERS = [
-  { id: "", label: "All statuses" },
-  { id: "open", label: "Open now (needs action)" },
-  { id: "Pending review", label: "Pending review" },
+  { id: "", label: "All Statuses" },
+  { id: "open", label: "Open Now (Needs Action)" },
+  { id: "attention", label: "Review/Failures" },
+  { id: "Pending Review", label: "Pending Review" },
   { id: "Fallout", label: "Fallout" },
   { id: "Mismatch", label: "Mismatch" },
   { id: "Failed", label: "Failed" },
@@ -17,10 +18,20 @@ const STATUS_FILTERS = [
   { id: "Skipped", label: "Skipped" },
   { id: "Rejected", label: "Rejected" },
   { id: "Closed", label: "Closed" },
+  { id: "problems", label: "Mismatches & Errors" },
+  { id: "closed-rejected", label: "Closed or Rejected" },
 ];
 
+// Filters that are status groups rather than one badge (used by the dashboard's Email Outcomes box).
+const GROUP_FILTERS = {
+  open: (mail) => OPEN_STATUSES.has(mail.status),
+  attention: (mail) => mail.status === "PENDING" || mail.status === "FAILED",
+  problems: (mail) => mail.status === "FAILED" && mail.failure_reason !== "ORDER_NOT_FOUND",
+  "closed-rejected": (mail) => mail.status === "CLOSED" || mail.status === "REJECTED",
+};
+
 export function toCsv(mails) {
-  const header = ["Received", "Template", "Order number", "Status", "Reason", "Subject", "Sender"];
+  const header = ["Received", "Template", "Order Number", "Status", "Reason", "Subject", "Sender"];
   const rows = mails.map((m) => {
     const d = describeMail(m);
     return [m.received_at, TEMPLATE_LABELS[m.category] || "", m.order_number || "", d.label, d.reason, m.subject, m.sender];
@@ -48,7 +59,7 @@ export function MailTable({ mails, loading, title = "Emails", emptyText = "No em
     const term = search.trim().toLowerCase();
     return (mails || [])
       .map((mail) => ({ mail, d: describeMail(mail) }))
-      .filter(({ mail, d }) => !status || (status === "open" ? OPEN_STATUSES.has(mail.status) : d.label === status))
+      .filter(({ mail, d }) => !status || (GROUP_FILTERS[status] ? GROUP_FILTERS[status](mail) : d.label === status))
       .filter(({ mail }) => !template || mail.category === template)
       .filter(({ mail }) =>
         !term || [mail.order_number, mail.subject, mail.sender, mail.failure_detail].some((v) => (v || "").toLowerCase().includes(term)),
@@ -70,7 +81,7 @@ export function MailTable({ mails, loading, title = "Emails", emptyText = "No em
           <div className="filters">
             <label className="field">
               <span>Search</span>
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Order no., subject, sender" style={{ width: 230 }} />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Order No., Subject, Sender" style={{ width: 230 }} />
             </label>
             <label className="field">
               <span>Status</span>
@@ -81,7 +92,7 @@ export function MailTable({ mails, loading, title = "Emails", emptyText = "No em
             <label className="field">
               <span>Template</span>
               <select value={template} onChange={(e) => setTemplate(e.target.value)}>
-                <option value="">All templates</option>
+                <option value="">All Templates</option>
                 {TEMPLATE_ORDER.map((t) => <option key={t} value={t}>{TEMPLATE_LABELS[t]}</option>)}
               </select>
             </label>
@@ -99,7 +110,7 @@ export function MailTable({ mails, loading, title = "Emails", emptyText = "No em
               <tr>
                 <th>Received</th>
                 <th>Template</th>
-                <th>Order no.</th>
+                <th>Order No.</th>
                 <th>Status</th>
                 <th>Reason</th>
                 {showServiceNow && <th>ServiceNow</th>}
@@ -122,7 +133,7 @@ export function MailTable({ mails, loading, title = "Emails", emptyText = "No em
                       <td className="nowrap">
                         {mail.servicenow_updated_at
                           ? <StatusBadge tone="sent">✓ Updated {formatDateTime(mail.servicenow_updated_at)}</StatusBadge>
-                          : <StatusBadge tone="fall">✗ Not updated</StatusBadge>}
+                          : <StatusBadge tone="fall">✗ Not Updated</StatusBadge>}
                       </td>
                     )}
                     <td className="right">

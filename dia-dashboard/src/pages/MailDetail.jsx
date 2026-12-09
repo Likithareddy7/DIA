@@ -31,7 +31,7 @@ export function MailDetail({ messageId, onChanged }) {
 }
 
 function BackLink() {
-  return <a href="#/" className="back-link">← Back to emails</a>;
+  return <a href="#/" className="back-link">← Back to Emails</a>;
 }
 
 function Header({ mail, actions }) {
@@ -42,7 +42,7 @@ function Header({ mail, actions }) {
       <div className="stack-sm">
         <BackLink />
         <div className="title-row">
-          <h1 className="h1-sm">{template}{mail.order_number ? ` · Lumen order ${mail.order_number}` : ""}</h1>
+          <h1 className="h1-sm">{template}{mail.order_number ? ` · Lumen Order ${mail.order_number}` : ""}</h1>
           <StatusBadge tone={d.tone}>{d.label}{mail.status === "PENDING" || mail.status === "FAILED" ? ` · ${d.reason}` : ""}</StatusBadge>
         </div>
         <p className="muted">
@@ -91,11 +91,11 @@ function ReviewView({ mail, refresh }) {
   const actions = (
     <>
       {pending && <button className="btn danger" onClick={() => setModal("reject")}>Reject</button>}
-      {mail.status === "FAILED" && mail.can_close && <button className="btn" onClick={() => setModal("close")}>Close as handled manually</button>}
+      {mail.status === "FAILED" && mail.can_close && <button className="btn" onClick={() => setModal("close")}>Close as Handled Manually</button>}
       {mail.can_retry && <button className="btn" onClick={() => setModal("retry")}><RefreshIcon size={15} />Retry</button>}
       {pending && (
         <button className="btn primary" disabled={!mail.can_approve} aria-describedby={mail.can_approve ? undefined : "approve-why"} onClick={() => setModal("approve")}>
-          <SendIcon size={15} />Approve &amp; send
+          <SendIcon size={15} />Approve &amp; Send
         </button>
       )}
     </>
@@ -124,7 +124,7 @@ function ReviewView({ mail, refresh }) {
       )}
       {pending && mail.system_fields?.length > 0 && (
         <p className="callout info">
-          Blank in the Lumen email, so DIA filled {mail.system_fields.map(fieldLabel).join(", ")} from the ServiceNow order form
+          Empty in the Lumen email, so DIA filled {mail.system_fields.map(fieldLabel).join(", ")} from the ServiceNow order form
           (marked “Filled by system”). Nothing to type: check the preview and approve.
         </p>
       )}
@@ -159,14 +159,14 @@ function ReviewView({ mail, refresh }) {
       <section className="grid-2" aria-label="Both emails">
         <article className="card table-card">
           <div className="email-head">
-            <h2 className="section-title">Incoming · Lumen email</h2>
+            <h2 className="section-title">Incoming · Lumen Email</h2>
             <p className="muted small">From: {mail.sender}<br />Subject: {mail.subject}<br />Received: {formatDateTime(mail.received_at)}</p>
           </div>
           <EmailFrame html={mail.received_html} text={mail.received_text} title="Lumen email" />
         </article>
         <article className="card table-card">
           <div className="email-head">
-            <h2 className="section-title">{mail.status === "SENT" ? "Sent · Brightspeed email" : "Outgoing · Brightspeed email (preview)"}</h2>
+            <h2 className="section-title">{mail.status === "SENT" ? "Sent · Brightspeed Email" : "Outgoing · Brightspeed Email (Preview)"}</h2>
             {draft ? (
               <p className="muted small">
                 From: {draft.from} · To: {draft.to.join(", ") || "— (no customer email in ServiceNow)"}<br />
@@ -189,7 +189,7 @@ function ReviewView({ mail, refresh }) {
 
       {pending && (
         <section className="card pad-lg stack" aria-label="What approve does">
-          <h2 className="section-title">Approve &amp; send will</h2>
+          <h2 className="section-title">Approve &amp; Send Will</h2>
           <Stepper steps={["Send the Brightspeed email", "Write order notes to ServiceNow", "Tick the sent flag in SharePoint", "Log who approved and when"]} />
         </section>
       )}
@@ -203,7 +203,7 @@ function ReviewView({ mail, refresh }) {
 
       {modal === "approve" && (
         <ConfirmModal
-          title={`Send ${TEMPLATE_LABELS[mail.category] || ""} email?`}
+          title={`Send ${TEMPLATE_LABELS[mail.category] || ""} Email?`}
           message="This can’t be undone. DIA checks “already sent” once more before sending."
           details={[
             ["Order", mail.order_number],
@@ -211,7 +211,7 @@ function ReviewView({ mail, refresh }) {
             ["BCC", draft?.bcc.join(", ") || "—"],
             ["Then", "ServiceNow notes, SharePoint flag"],
           ]}
-          confirmLabel="Approve & send"
+          confirmLabel="Approve & Send"
           busy={busy}
           onConfirm={approve}
           onCancel={() => setModal(null)}
@@ -219,7 +219,7 @@ function ReviewView({ mail, refresh }) {
       )}
       {modal === "reject" && (
         <ConfirmModal
-          title="Reject this email?"
+          title="Reject This Email?"
           message="Nothing is sent and ServiceNow and SharePoint are not updated. The mail stays in the history as Rejected."
           confirmLabel="Reject"
           danger
@@ -292,34 +292,34 @@ function TemplateData({ mail, refresh }) {
 
   function check(name) {
     if (parsed.missing?.includes(name)) return <StatusBadge tone="pend">Missing</StatusBadge>;
-    if (parsed.invalid?.includes(name)) return <StatusBadge tone="pend">Not valid</StatusBadge>;
-    if (aiFields.has(name)) return <StatusBadge tone="info"><SparkIcon size={12} /> Found by AI · check</StatusBadge>;
+    if (parsed.invalid?.includes(name)) return <StatusBadge tone="pend">Not Valid</StatusBadge>;
+    if (aiFields.has(name)) return <StatusBadge tone="info"><SparkIcon size={12} /> Found by AI · Check</StatusBadge>;
     if (name in aiDisagree) return <StatusBadge tone="pend"><SparkIcon size={12} /> AI read “{aiDisagree[name]}”</StatusBadge>;
-    if (parsed.sources?.[name] === "Entered by reviewer") return <StatusBadge tone="info">Entered by reviewer</StatusBadge>;
-    if (systemFields.has(name)) return <StatusBadge tone="info">Filled by system </StatusBadge>;
+    if (parsed.sources?.[name] === "Entered by reviewer") return <StatusBadge tone="info">Entered by Reviewer</StatusBadge>;
+    if (systemFields.has(name)) return <StatusBadge tone="info">Filled by System </StatusBadge>;
     return <StatusBadge tone="sent">Filled</StatusBadge>;
   }
 
   function source(name) {
     const label = parsed.sources?.[name];
-    if (!label) return "Not in the email";
+    if (!label) return "Not in the Email";
     if (label === "Entered by reviewer") return "—";
-    if (systemFields.has(name)) return "Blank in the email · ServiceNow order form";
-    if (aiFields.has(name)) return label === "(label not given)" ? "AI · label not given" : `“${label}” · AI`;
+    if (systemFields.has(name)) return "Empty in the Email · ServiceNow Order Form";
+    if (aiFields.has(name)) return label === "(label not given)" ? "AI · Label Not Given" : `“${label}” · AI`;
     return `“${label}”`;
   }
 
   return (
     <section className="card table-card" aria-label="Template data">
       <div className="table-toolbar">
-        <h2 className="section-title">Template data · from the Lumen email</h2>
+        <h2 className="section-title">Template Data · From the Lumen Email</h2>
         <span className="muted">
           {filled} of {unique.length} filled{toFix.size ? ` · ${toFix.size} to fix` : ""}{aiFields.size ? ` · ${aiFields.size} found by AI` : ""}
         </span>
       </div>
       <div className="table-scroll">
         <table className="data-table" style={{ minWidth: 760 }}>
-          <thead><tr><th>Template field</th><th>Value</th><th>Found under Lumen label</th><th>Check</th></tr></thead>
+          <thead><tr><th>Template Field</th><th>Value</th><th>Found Under Lumen Label</th><th>Check</th></tr></thead>
           <tbody>
             {unique.map((name) => {
               const input = hasInput(name);
@@ -372,7 +372,7 @@ function TemplateData({ mail, refresh }) {
       <div className="table-footer between">
         <span className="muted">From ServiceNow (not from the email): customer email (To) and sales contact (BCC).</span>
         {open.length > 0 && (
-          <button className="btn primary" onClick={save} disabled={saving}><EditIcon size={15} />{saving ? "Saving…" : "Save and rebuild email"}</button>
+          <button className="btn primary" onClick={save} disabled={saving}><EditIcon size={15} />{saving ? "Saving…" : "Save and Rebuild Email"}</button>
         )}
       </div>
     </section>
@@ -383,19 +383,19 @@ function Comparison({ checks }) {
   return (
     <section className="card table-card" aria-label="Email compared with ServiceNow">
       <div className="table-toolbar">
-        <h2 className="section-title">Email compared with ServiceNow</h2>
+        <h2 className="section-title">Email Compared with ServiceNow</h2>
         <span className="muted">Fix the order form in ServiceNow if it is wrong, then retry</span>
       </div>
       <div className="table-scroll">
         <table className="data-table">
-          <thead><tr><th>Field</th><th>In the email</th><th>In ServiceNow</th><th>Result</th></tr></thead>
+          <thead><tr><th>Field</th><th>In the Email</th><th>In ServiceNow</th><th>Result</th></tr></thead>
           <tbody>
             {checks.map((c) => (
               <tr key={c.field} className={c.result === "MATCH" ? "" : "row-mis"}>
                 <td>{c.label}</td>
                 <td className="num">{c.mail_value || <span className="muted">—</span>}</td>
-                <td className="num">{c.servicenow_value || <span className="muted">blank</span>}</td>
-                <td><StatusBadge tone={c.result === "MATCH" ? "sent" : c.result === "MISSING" ? "info" : "mis"}>{c.result === "MATCH" ? "Match" : c.result === "MISSING" ? "Blank in ServiceNow · Lumen value used" : "Differs"}</StatusBadge></td>
+                <td className="num">{c.servicenow_value || <span className="muted">empty</span>}</td>
+                <td><StatusBadge tone={c.result === "MATCH" ? "sent" : c.result === "MISSING" ? "info" : "mis"}>{c.result === "MATCH" ? "Match" : c.result === "MISSING" ? "Empty in ServiceNow · Lumen Value Used" : "Differs"}</StatusBadge></td>
               </tr>
             ))}
           </tbody>
@@ -440,9 +440,9 @@ function FalloutView({ mail, refresh }) {
 
   const actions = (
     <>
-      <button className="btn" onClick={() => setModal("preview")}><MailIcon size={15} />Preview Lumen email</button>
-      {mail.can_close && <button className="btn" onClick={() => setModal("close")}>Close as handled manually</button>}
-      <button className="btn primary" onClick={() => setModal("retry")} disabled={!mail.can_retry}><RefreshIcon size={15} />Retry workflow</button>
+      <button className="btn" onClick={() => setModal("preview")}><MailIcon size={15} />Preview Lumen Email</button>
+      {mail.can_close && <button className="btn" onClick={() => setModal("close")}>Close as Handled Manually</button>}
+      <button className="btn primary" onClick={() => setModal("retry")} disabled={!mail.can_retry}><RefreshIcon size={15} />Retry Workflow</button>
     </>
   );
 
@@ -455,9 +455,9 @@ function FalloutView({ mail, refresh }) {
       </p>
       <div className="grid-2 align-start">
         <div className="stack">
-          <History mail={mail} title="What happened" />
+          <History mail={mail} title="What Happened" />
           <section className="card pad-lg stack" aria-label="How to resolve">
-            <h2 className="section-title">How to resolve</h2>
+            <h2 className="section-title">How to Resolve</h2>
             <ol className="plain-steps">
               <li>
                 Look for order{" "}
@@ -472,25 +472,25 @@ function FalloutView({ mail, refresh }) {
               <li>Retry the workflow. If the order is found, the email waits for your approval.</li>
             </ol>
             <label className="field">
-              <span>Resolution note (saved with this entry)</span>
+              <span>Resolution Note (Saved with This Entry)</span>
               <textarea rows={3} value={note} onChange={(e) => { setNote(e.target.value); setNoteError(""); }} aria-invalid={Boolean(noteError)} aria-describedby={noteError ? "note-error" : undefined} placeholder="e.g. Order id was typed as 5513035; corrected by IT Support" />
               {noteError && <span id="note-error" className="field-error">{noteError}</span>}
             </label>
-            <div><button className="btn" onClick={saveNote} disabled={busy}><NoteIcon size={15} />Save note</button></div>
+            <div><button className="btn" onClick={saveNote} disabled={busy}><NoteIcon size={15} />Save Note</button></div>
           </section>
         </div>
         <div className="stack">
           <section className="card pad-lg stack" aria-label="Retry steps">
-            <h2 className="section-title">Retry runs the full workflow again</h2>
+            <h2 className="section-title">Retry Runs the Full Workflow Again</h2>
             <p className="muted">Same steps as a new email. It stops for your approval before anything reaches the customer, and the support team is not alerted a second time.</p>
             {[
               ["Find the order in ServiceNow", "Automatic"],
               ["Find or create the SharePoint row; check “already sent”", "Automatic"],
               ["Read the Lumen email and build the Brightspeed email", "Automatic"],
-              ["Preview both emails and approve", "Waits for you", true],
-              ["Send the customer email", "After approval"],
-              ["Update ServiceNow order notes", "After send"],
-              ["Tick the sent flag in SharePoint", "After send"],
+              ["Preview both emails and approve", "Waits for You", true],
+              ["Send the customer email", "After Approval"],
+              ["Update ServiceNow order notes", "After Send"],
+              ["Tick the sent flag in SharePoint", "After Send"],
             ].map(([text, when, waits], i) => (
               <div key={text} className={`list-item ${waits ? "waits" : ""}`}>
                 <span className={waits ? "strong" : ""}>{i + 1} · {text}</span>
@@ -505,7 +505,7 @@ function FalloutView({ mail, refresh }) {
       {modal === "preview" && (
         <div className="modal-overlay" onClick={() => setModal(null)}>
           <div className="modal wide" role="dialog" aria-modal="true" aria-label="Lumen email" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-top"><h3>Lumen email · {mail.subject}</h3><button className="btn sm" onClick={() => setModal(null)} aria-label="Close"><XIcon size={14} /></button></div>
+            <div className="modal-top"><h3>Lumen Email · {mail.subject}</h3><button className="btn sm" onClick={() => setModal(null)} aria-label="Close"><XIcon size={14} /></button></div>
             <EmailFrame html={mail.received_html} text={mail.received_text} title="Lumen email" height={560} />
           </div>
         </div>
@@ -521,7 +521,7 @@ function FalloutView({ mail, refresh }) {
 function RetryModal({ mail, busy, act, close }) {
   return (
     <ConfirmModal
-      title="Retry the workflow?"
+      title="Retry the Workflow?"
       message="DIA looks the order up again and rebuilds the email. Nothing is sent to the customer until you approve it."
       confirmLabel="Retry"
       busy={busy}
@@ -541,7 +541,7 @@ function RetryModal({ mail, busy, act, close }) {
 function CloseModal({ mail, busy, act, close }) {
   return (
     <ConfirmModal
-      title="Close as handled manually?"
+      title="Close as Handled Manually?"
       message="Use this when the email was dealt with outside DIA. Nothing is sent and no system is updated."
       noteLabel="How was it handled? (required)"
       confirmLabel="Close"
@@ -575,7 +575,7 @@ function ServiceNowPanel({ mail }) {
   return (
     <section className="card table-card" aria-label="ServiceNow order">
       <div className="table-toolbar">
-        <h2 className="section-title">ServiceNow order{d?.order_number ? ` · ${d.order_number}` : ""}{d && !live ? " · mock store" : ""}</h2>
+        <h2 className="section-title">ServiceNow Order{d?.order_number ? ` · ${d.order_number}` : ""}{d && !live ? " · Mock Store" : ""}</h2>
         <span className="header-actions">
           {d?.link && <a className="btn sm" href={d.link} target="_blank" rel="noreferrer">Open in ServiceNow</a>}
           <button className="btn sm" onClick={snow.reload} disabled={snow.loading}><RefreshIcon size={13} />{snow.loading ? "Reading…" : "Refresh"}</button>
@@ -598,7 +598,7 @@ function ServiceNowPanel({ mail }) {
               ))}
               {(d.updated_on || d.updated_by) && (
                 <tr>
-                  <td className="nowrap strong">Last updated</td>
+                  <td className="nowrap strong">Last Updated</td>
                   <td>{d.updated_on || "—"}{d.updated_by ? ` by ${d.updated_by}` : ""} <span className="muted small">(ServiceNow time)</span></td>
                 </tr>
               )}
@@ -626,7 +626,7 @@ function SentEmails({ emails, messageId, orderNumber }) {
 
   return (
     <section className="card table-card" aria-label="Emails sent for this order">
-      <h2 className="section-title pad-title">Emails sent for {orderNumber ? `order ${orderNumber}` : "this entry"}</h2>
+      <h2 className="section-title pad-title">Emails Sent for {orderNumber ? `Order ${orderNumber}` : "This Entry"}</h2>
       {!emails?.length ? (
         <p className="muted pad">No emails sent yet.</p>
       ) : (
@@ -636,12 +636,12 @@ function SentEmails({ emails, messageId, orderNumber }) {
             {emails.map((e) => (
               <tr key={e.id}>
                 <td className="nowrap">{formatDateTime(e.at)}</td>
-                <td>{e.route === "SALESFORCE_FALLOUT" ? "Fallout alert" : `${TEMPLATE_LABELS[e.route] || e.route} to customer`}</td>
+                <td>{e.route === "SALESFORCE_FALLOUT" ? "Fallout Alert" : `${TEMPLATE_LABELS[e.route] || e.route} to Customer`}</td>
                 <td className="reason" title={e.to_addrs}>{e.to_addrs}</td>
                 <td className="nowrap">
                   {!e.message_id || e.message_id === messageId
-                    ? <span className="muted">This email</span>
-                    : <a href={`#/mail/${encodeURIComponent(e.message_id)}`}>Other Lumen email</a>}
+                    ? <span className="muted">This Email</span>
+                    : <a href={`#/mail/${encodeURIComponent(e.message_id)}`}>Other Lumen Email</a>}
                 </td>
                 <td className="right"><button className="btn sm" onClick={() => inspect(e.id)}>Inspect</button></td>
               </tr>
@@ -651,9 +651,9 @@ function SentEmails({ emails, messageId, orderNumber }) {
       )}
       {open && (
         <div className="modal-overlay" onClick={() => setOpen(null)}>
-          <div className="modal wide" role="dialog" aria-modal="true" aria-label="Sent email" onClick={(ev) => ev.stopPropagation()}>
+          <div className="modal wide" role="dialog" aria-modal="true" aria-label="Sent Email" onClick={(ev) => ev.stopPropagation()}>
             <div className="modal-top">
-              <h3>{state.email?.subject || "Sent email"}</h3>
+              <h3>{state.email?.subject || "Sent Email"}</h3>
               <button className="btn sm" onClick={() => setOpen(null)} aria-label="Close"><XIcon size={14} /></button>
             </div>
             {state.loading && <SkeletonBlock lines={6} />}
@@ -661,7 +661,7 @@ function SentEmails({ emails, messageId, orderNumber }) {
             {state.email && (
               <>
                 <p className="muted small">Sent {formatDateTime(state.email.at)} · To: {state.email.to_addrs}{state.email.bcc_addrs ? ` · BCC: ${state.email.bcc_addrs}` : ""}</p>
-                <EmailFrame html={state.email.html} title="Sent email" height={560} />
+                <EmailFrame html={state.email.html} title="Sent Email" height={560} />
               </>
             )}
           </div>
@@ -696,7 +696,7 @@ function History({ mail, title = "History" }) {
       <ol className="activity-list">
         {events.map((e) => {
           const [Icon, color] = EVENT_ICON[e.kind] || [MailIcon, "#595959"];
-          const label = e.kind === "RECEIVED" ? "Lumen email received" : EVENT_LABELS[e.kind] || e.kind;
+          const label = e.kind === "RECEIVED" ? "Lumen Email Received" : EVENT_LABELS[e.kind] || e.kind;
           // These kinds carry a default detail that only repeats the label.
           const detail = ["READY_FOR_APPROVAL", "COMPLETED"].includes(e.kind) ? "" : humanize(e.detail);
           return (

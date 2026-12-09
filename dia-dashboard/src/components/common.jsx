@@ -57,7 +57,7 @@ export function ErrorBanner({ error, onRetry }) {
   return (
     <div className="banner error" role="alert">
       <span>{String(error.message || error)}</span>
-      {onRetry && <button className="btn sm" onClick={onRetry}>Try again</button>}
+      {onRetry && <button className="btn sm" onClick={onRetry}>Try Again</button>}
     </div>
   );
 }

@@ -26,7 +26,7 @@ export function DateRangePicker({ range, onChange }) {
   return (
     <div className="range-picker">
       <label className="field">
-        <span>Date range</span>
+        <span>Date Range</span>
         <select value={range.preset} onChange={(e) => pick(e.target.value)} style={{ minWidth: 170 }}>
           {RANGE_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>

@@ -2,14 +2,11 @@ import { useState } from "react";
 import { api } from "../api.js";
 import { DateRangePicker } from "../components/DateRangePicker.jsx";
 import { ErrorBanner, MetricCard, SkeletonBlock, StatusBadge } from "../components/common.jsx";
-import { DownloadIcon, PlayIcon } from "../components/icons.jsx";
+import { ChevronIcon, DownloadIcon, PlayIcon } from "../components/icons.jsx";
 import { MailTable, toCsv } from "../components/MailTable.jsx";
 import { useToast } from "../components/ToastProvider.jsx";
 import { formatDateTime, formatNumber, REASON_LABELS, TEMPLATE_LABELS, TEMPLATE_ORDER } from "../lib/format.js";
 import { useAsync } from "../lib/useAsync.js";
-
-// Bar colours: the theme danger red, mustard for pending review, purple for mismatch.
-const TONE_COLOR = { fall: "#DC3545", pend: "#F59E0B", mis: "#7C3AED" };
 
 function StatusStrip({ system }) {
   if (!system) return null;
@@ -21,9 +18,9 @@ function StatusStrip({ system }) {
     ["SharePoint", system.sharepoint.mode === "live" ? "live" : "mock data", true],
     system.ai?.enabled
       ? system.ai.check === "key"
-        ? ["AI scan", system.ai.reachable ? `${system.ai.model} · key set` : `${system.ai.model} · no API key in .env`, system.ai.reachable]
-        : ["AI scan", system.ai.reachable ? `${system.ai.model} ready` : `${system.ai.model} not reachable`, system.ai.reachable]
-      : ["AI scan", "off", null],
+        ? ["AI Scan", system.ai.reachable ? `${system.ai.model} · key set` : `${system.ai.model} · no API key in .env`, system.ai.reachable]
+        : ["AI Scan", system.ai.reachable ? `${system.ai.model} ready` : `${system.ai.model} not reachable`, system.ai.reachable]
+      : ["AI Scan", "off", null],
   ];
   return (
     <section className="status-strip" aria-label="System status">
@@ -35,28 +32,116 @@ function StatusStrip({ system }) {
       ))}
       {run?.error && <span className="status-item bad-text">Last run failed: {run.error}</span>}
       <span className="muted push-right">
-        {ok ? `Last successful run ${formatDateTime(ok.finished_at)}` : "No successful run yet"}
+        {ok ? `Last Successful Run ${formatDateTime(ok.finished_at)}` : "No Successful Run Yet"}
       </span>
     </section>
   );
 }
 
-function Reasons({ reasons }) {
-  const top = Math.max(1, ...reasons.map((r) => r.count));
+/** Where each email in the date range stands now. Counts open the email table filtered to those emails. */
+function outcomeGroups(mails) {
+  const groups = { sent: [], skipped: [], closed: [], pending: [], fallouts: [], problems: [], sending: [] };
+  for (const m of mails) {
+    if (m.status === "SENT") groups.sent.push(m);
+    else if (m.status === "CANCELLED" || m.status === "NOT_MATCHED") groups.skipped.push(m);
+    else if (m.status === "CLOSED" || m.status === "REJECTED") groups.closed.push(m);
+    else if (m.status === "PENDING") groups.pending.push(m);
+    else if (m.status === "FAILED" && m.failure_reason === "ORDER_NOT_FOUND") groups.fallouts.push(m);
+    else if (m.status === "FAILED") groups.problems.push(m);
+    else groups.sending.push(m);
+  }
+  return groups;
+}
+
+/** Why the emails in a group are waiting, most common first. */
+function reasonCounts(mails) {
+  const counts = new Map();
+  for (const m of mails) {
+    const label = m.failure_reason ? REASON_LABELS[m.failure_reason]?.label || m.failure_reason : "Ready to Approve";
+    counts.set(label, (counts.get(label) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+/** One outcome: label and count, then a bar in the outcome's colour (its share of all received emails). */
+function OutcomeRow({ tone, label, count, total, filter, onPick, level = 0, open, onToggle, strong, noBar, children }) {
+  const width = total ? (count / total) * 100 : 0;
   return (
-    <section className="card pad-lg stack" aria-label="Why emails needed attention">
-      <h2 className="section-title">Why emails needed attention</h2>
-      {reasons.length === 0 && <p className="muted">Nothing needed attention in this date range.</p>}
-      {reasons.map((r) => {
-        const info = REASON_LABELS[r.reason] || { label: r.reason, hint: "", tone: "pend" };
-        return (
-          <div key={r.reason} className="reason-row">
-            <div className="reason-head"><span>{info.label}</span><strong className="num">{formatNumber(r.count)}</strong></div>
-            <div className="bar-track"><div className="bar-fill" style={{ width: `${(r.count / top) * 100}%`, background: TONE_COLOR[info.tone] }} /></div>
-            {info.hint && <div className="muted small">{info.hint}</div>}
+    <>
+      <div className={`outcome-item level-${level}`}>
+        <div className="reason-head">
+          <span className="outcome-label">
+            {onToggle && (
+              <button type="button" className={`outcome-toggle${open ? " open" : ""}`} onClick={onToggle} disabled={!count}
+                      aria-expanded={open} aria-label={`${open ? "Hide" : "Show"} ${label} breakdown`}>
+                <ChevronIcon size={13} strokeWidth={2.2} />
+              </button>
+            )}
+            <span className={strong ? "strong" : ""}>{label}</span>
+          </span>
+          {count ? <button type="button" className="count-link num strong" onClick={() => onPick(filter)} title={`Show these ${count} emails`}>{formatNumber(count)}</button>
+                 : <strong className="num muted">0</strong>}
+        </div>
+        {!noBar && (
+          <div className="bar-track">
+            <div className={`bar-fill outcome-fill ${tone}`} style={{ width: `${width}%`, display: count ? "block" : "none" }} />
           </div>
-        );
-      })}
+        )}
+      </div>
+      {open && children}
+    </>
+  );
+}
+
+function ReasonList({ mails }) {
+  return reasonCounts(mails).map(([label, count]) => (
+    <div key={label} className="outcome-reason">
+      <span>{label}</span>
+      <span className="num">{formatNumber(count)}</span>
+    </div>
+  ));
+}
+
+function Outcomes({ mails, onPick }) {
+  const [open, setOpen] = useState({ attention: false, pending: false, fallouts: false, problems: false });
+  const toggle = (key) => () => setOpen((o) => ({ ...o, [key]: !o[key] }));
+  const g = outcomeGroups(mails);
+  const total = mails.length;
+  const attention = g.pending.length + g.fallouts.length + g.problems.length;
+  const row = { total, onPick };
+  return (
+    <section className="card pad-lg stack" aria-label="Email Outcomes">
+      <div className="outcome-head">
+        <h2 className="section-title">Email Outcomes</h2>
+        <span className="muted small">{formatNumber(total)} received</span>
+      </div>
+      {total === 0 ? <p className="muted">No emails in this date range.</p> : (
+        <>
+          <OutcomeRow {...row} tone="sent" label="Sent" count={g.sent.length} filter="Sent" />
+          <OutcomeRow {...row} tone="fall" label="Review/Failures" count={attention} filter="attention" strong noBar
+                      open={open.attention} onToggle={toggle("attention")}>
+            <div className="outcome-children">
+              <OutcomeRow {...row} level={1} tone="pend" label="Pending Review" count={g.pending.length} filter="Pending Review"
+                          open={open.pending} onToggle={toggle("pending")}>
+                <ReasonList mails={g.pending} />
+              </OutcomeRow>
+              <OutcomeRow {...row} level={1} tone="fall" label="Fallouts" count={g.fallouts.length} filter="Fallout"
+                          open={open.fallouts} onToggle={toggle("fallouts")}>
+                <ReasonList mails={g.fallouts} />
+              </OutcomeRow>
+              {g.problems.length > 0 && (
+                <OutcomeRow {...row} level={1} tone="mis" label="Mismatches & Errors" count={g.problems.length} filter="problems"
+                            open={open.problems} onToggle={toggle("problems")}>
+                  <ReasonList mails={g.problems} />
+                </OutcomeRow>
+              )}
+            </div>
+          </OutcomeRow>
+          <OutcomeRow {...row} tone="skip" label="Skipped" count={g.skipped.length} filter="Skipped" />
+          {g.closed.length > 0 && <OutcomeRow {...row} tone="skip" label="Closed or Rejected" count={g.closed.length} filter="closed-rejected" />}
+          {g.sending.length > 0 && <OutcomeRow {...row} tone="skip" label="Sending" count={g.sending.length} filter="Sending" />}
+        </>
+      )}
     </section>
   );
 }
@@ -75,9 +160,9 @@ function ByTemplate({ templates, onPick }) {
   const byRoute = Object.fromEntries(templates.map((t) => [t.category, t]));
   return (
     <section className="card table-card" aria-label="By template">
-      <h2 className="section-title pad-title">By template</h2>
+      <h2 className="section-title pad-title">By Template</h2>
       <table className="data-table">
-        <thead><tr><th>Template</th><th className="right">Received</th><th className="right">Open now</th></tr></thead>
+        <thead><tr><th>Template</th><th className="right">Received</th><th className="right">Open Now</th></tr></thead>
         <tbody>
           {TEMPLATE_ORDER.filter((r) => r !== "SALESFORCE_FALLOUT" || byRoute[r]).map((route) => {
             const t = byRoute[route] || { received: 0, open: 0 };
@@ -149,6 +234,12 @@ export function Dashboard({ range, setRange, onChanged }) {
     document.getElementById("dashboard-emails")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  // Email Outcomes: a count filters the email table below to those emails.
+  function pickStatus(status) {
+    setTablePreset({ template: "", status });
+    document.getElementById("dashboard-emails")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   const lastRun = o?.system?.last_run;
   return (
     <>
@@ -162,7 +253,7 @@ export function Dashboard({ range, setRange, onChanged }) {
         <div className="header-actions">
           <DateRangePicker range={range} onChange={setRange} />
           <button className="btn" onClick={exportCsv} disabled={!mails.data?.length}><DownloadIcon size={15} />Export</button>
-          <button className="btn primary" onClick={runNow} disabled={running}><PlayIcon size={14} />{running ? "Checking…" : "Run now"}</button>
+          <button className="btn primary" onClick={runNow} disabled={running}><PlayIcon size={14} />{running ? "Checking…" : "Run Now"}</button>
         </div>
       </header>
 
@@ -171,18 +262,12 @@ export function Dashboard({ range, setRange, onChanged }) {
 
       <section className="metric-cards" aria-label="Totals for the date range">
         {!t ? (
-          Array.from({ length: 6 }).map((_, i) => <div key={i} className="metric-card"><SkeletonBlock lines={2} /></div>)
+          Array.from({ length: 5 }).map((_, i) => <div key={i} className="metric-card"><SkeletonBlock lines={2} /></div>)
         ) : (
           <>
-            <MetricCard label="Received" value={formatNumber(t.received)} sub={range.preset === "30d" ? "Last 30 days" : "In this date range"} />
-            <MetricCard label="Sent to customer" value={formatNumber(t.sent)} tone="green" sub={t.received ? `${Math.round((t.sent / t.received) * 100)}% of received` : "—"} />
-            <MetricCard
-              label="Not sent"
-              value={formatNumber(t.not_sent)}
-              tone="red"
-              sub={<><span className="split-amber">{formatNumber(t.review_open)} pending review</span> · <span className="split-red">{formatNumber(t.fallouts_open)} fallout</span></>}
-            />
-            <MetricCard label="Pending review" value={formatNumber(t.pending)} tone="amber" sub={`${t.pending_fix} need a fix · ${t.pending - t.pending_fix} ready to approve`} />
+            <MetricCard label="Received" value={formatNumber(t.received)} sub={range.preset === "30d" ? "Last 30 Days" : "In This Date Range"} />
+            <MetricCard label="Sent to Customer" value={formatNumber(t.sent)} tone="green" sub={t.received ? `${Math.round((t.sent / t.received) * 100)}% of received` : "—"} />
+            <MetricCard label="Pending Review" value={formatNumber(t.pending)} tone="amber" sub={`${t.pending_fix} need a fix · ${t.pending - t.pending_fix} ready to approve`} />
             <MetricCard label="Fallouts" value={formatNumber(t.fallouts)} tone="red" sub={`${t.fallouts_open} still open`} />
             <MetricCard label="Skipped" value={formatNumber(t.skipped)} tone="gray" sub="Not DIA / already sent / superseded" />
           </>
@@ -190,7 +275,7 @@ export function Dashboard({ range, setRange, onChanged }) {
       </section>
 
       <div className="grid-2">
-        {o ? <Reasons reasons={o.reasons} /> : <div className="card pad-lg"><SkeletonBlock lines={6} /></div>}
+        {mails.data ? <Outcomes mails={mails.data} onPick={pickStatus} /> : <div className="card pad-lg"><SkeletonBlock lines={6} /></div>}
         {o ? <ByTemplate templates={o.templates} onPick={pickTemplate} /> : <div className="card pad-lg"><SkeletonBlock lines={6} /></div>}
       </div>
 

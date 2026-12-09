@@ -18,13 +18,13 @@ function parseHash() {
 
 const TITLES = {
   dashboard: "Dashboard",
-  review: "Review queue",
+  review: "Review Queue",
   fallouts: "Fallouts",
-  sent: "Sent emails",
-  servicenow: "ServiceNow checks",
-  sharepoint: "SharePoint tracker",
-  templates: "Email templates",
-  audit: "Audit log",
+  sent: "Sent Emails",
+  servicenow: "ServiceNow Checks",
+  sharepoint: "SharePoint Tracker",
+  templates: "Email Templates",
+  audit: "Audit Log",
   mail: "Email",
 };
 
@@ -81,8 +81,8 @@ export default function App() {
         <main className="app-main">
           {pages[route.page] || (
             <div className="empty-state">
-              <p className="empty-title">Page not found</p>
-              <a className="btn" href="#/">Go to the dashboard</a>
+              <p className="empty-title">Page Not Found</p>
+              <a className="btn" href="#/">Go to the Dashboard</a>
             </div>
           )}
         </main>

@@ -4,6 +4,9 @@ app:
   database_path: data/dia.db
   outbox_dir: data/outbox
   html_mail_dir: data/mail_queue
+  # Demo: once data/mail_queue is empty, each Run now queues a new round of Lumen emails (one per enabled
+  # template, new order numbers, outcomes rotating sent / filled from ServiceNow / fallout). See demo_round.py.
+  demo_rounds: true
   mock_store_path: data/mock_store.json
   log_level: INFO
 
