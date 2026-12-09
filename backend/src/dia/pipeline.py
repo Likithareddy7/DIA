@@ -247,7 +247,7 @@ def mark_review_outcome(outcome: Outcome, flags: dict[str, Any]) -> Outcome:
                        failure_detail="AI read a different value for: " + ", ".join(flags["ai_disagree"]))
     if flags.get("system_fields"):
         return replace(outcome, failure_reason=FailureReason.SYSTEM_FILLED,
-                       failure_detail="Blank in the email, filled from ServiceNow: " + ", ".join(flags["system_fields"]))
+                       failure_detail="Empty in the email, filled from ServiceNow: " + ", ".join(flags["system_fields"]))
     return outcome
 
 

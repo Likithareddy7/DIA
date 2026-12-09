@@ -26,6 +26,7 @@ from dia.samples import (
     write_html_files,
 )
 from dia.domain import Route
+from dia.demo_round import reset_demo
 from dia.service import enabled_routes, run_pipeline
 
 
@@ -61,6 +62,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     write_html = commands.add_parser("write-html", help="write the Connection Notice samples as .html files for send-html")
     write_html.add_argument("--folder", help="output folder (default: configured data/mail_queue)")
+
+    commands.add_parser("reset-demo", help="start a demo from nothing: clear the dashboard, MailDev, the queue and sent flags")
 
     commands.add_parser("ai-check", help="send one small test email to the configured AI model and show what it found")
 
@@ -104,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"sent {len(sent)} HTML mails to {settings.maildev.dia_folder_address}; archived in {folder / 'sent'}")
         else:
             print(f"no HTML files to send in {folder}")
+    elif args.command == "reset-demo":
+        for line in reset_demo(settings):
+            print(line)
+        print("Ready: refresh the dashboard, then click Run now to bring in a new round of Lumen emails.")
     elif args.command == "ai-check":
         return _ai_check(settings)
     elif args.command == "write-samples":

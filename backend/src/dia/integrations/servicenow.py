@@ -31,6 +31,10 @@ class ServiceNowClient(Protocol):
     def patch(self, sys_id: str, fields: dict[str, str]) -> None:
         ...
 
+    def create_order(self, fields: dict[str, str]) -> dict[str, Any]:
+        """Insert an order-form record (used only by the demo rounds) and return it with its sys_id."""
+        ...
+
 
 class MockServiceNow:
     def __init__(self, store: JsonStore) -> None:
@@ -49,6 +53,12 @@ class MockServiceNow:
                 self._store.save()
                 return
         raise LookupError(f"no ServiceNow record with sys_id {sys_id}")
+
+    def create_order(self, fields: dict[str, str]) -> dict[str, Any]:
+        record = {"sys_id": f"SYS-{fields[OPPORTUNITY_FIELD]}", **fields}
+        self._store.collection("servicenow").append(record)
+        self._store.save()
+        return dict(record)
 
 
 class LiveServiceNow:
@@ -90,3 +100,6 @@ class LiveServiceNow:
 
     def patch(self, sys_id: str, fields: dict[str, str]) -> None:
         self._call("PATCH", f"{self._url}/{sys_id}", fields)
+
+    def create_order(self, fields: dict[str, str]) -> dict[str, Any]:
+        return self._call("POST", self._url, fields).get("result", {})

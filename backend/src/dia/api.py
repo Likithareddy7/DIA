@@ -13,11 +13,14 @@ from pydantic import BaseModel
 
 from dia.config import Settings, load_settings
 from dia.domain import FailureReason, MailRecord, MailStatus, Route
+from dia.demo_round import queue_demo_round
 from dia.html_mail import send_html_files
+from dia.integrations.json_store import JsonStore
 from dia.integrations.sharepoint import TRACKED_COLUMNS
 from dia.processing.ai_extract import build_finder
 from dia.rendering import TEMPLATE_BY_ROUTE, template_source
 from dia.service import (
+    _servicenow,
     can_retry,
     close_mail,
     edit_fields,
@@ -315,6 +318,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         Emails that pass every check are sent at once; the others wait in the review queue."""
         settings.html_mail_dir.mkdir(parents=True, exist_ok=True)
+        if settings.demo_rounds:
+            # Demo: once the queued emails are used up, each Run now brings a new round (one per template).
+            servicenow = _servicenow(settings, JsonStore(settings.mock_store_path))
+            queue_demo_round(settings.html_mail_dir, settings.html_mail_dir / "demo_rounds.json", servicenow,
+                             enabled_routes(settings))
         try:
             delivered = send_html_files(settings, settings.html_mail_dir)
         except OSError as exc:

@@ -77,6 +77,8 @@ class Settings:
     # Templates (route names, e.g. "IP_CONFIG") DIA processes. Empty = all. Other Lumen emails are ignored.
     enabled_templates: tuple[str, ...] = ()
     review: ReviewSettings = ReviewSettings()
+    # Demo: when the mail queue is empty, Run now queues a new round of Lumen emails (see demo_round.py).
+    demo_rounds: bool = False
 
 
 def _resolve(path_value: str) -> Path:
@@ -126,6 +128,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
             max_email_chars=int(ai.get("max_email_chars", 6000)),
         ),
         enabled_templates=tuple(str(name).strip().upper() for name in (raw.get("enabled_templates") or ())),
+        demo_rounds=bool(app.get("demo_rounds", False)),
         review=ReviewSettings(
             email_levels=tuple(
                 (str(name).strip().upper(), int(level)) for name, level in (review.get("email_levels") or {}).items()

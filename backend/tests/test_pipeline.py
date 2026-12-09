@@ -670,7 +670,7 @@ def test_blank_service_location_is_filled_by_the_system_and_only_waits_for_appro
     record = repository.get_mail("blank-location")
     # Filled from the ServiceNow order (street, city, state zip), not by the AI or a reviewer: approve only.
     assert record.status is MailStatus.PENDING and record.failure_reason is FailureReason.SYSTEM_FILLED
-    assert record.failure_detail == "Blank in the email, filled from ServiceNow: service_location"
+    assert record.failure_detail == "Empty in the email, filled from ServiceNow: service_location"
     payload, _ = repository.get_review("blank-location")
     parsed = payload["parsed"]
     assert parsed["missing"] == [] and parsed["system_fields"] == ["service_location"]

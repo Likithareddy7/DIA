@@ -141,7 +141,7 @@ def _not_matched(checks: list[FieldCheck], *, require_servicenow: bool = False) 
         else FailureReason.FIELD_MISMATCH
     )
     detail = "; ".join(
-        f"{check.label}: mail '{check.mail_value}', ServiceNow '{check.servicenow_value or 'blank'}'"
+        f"{check.label}: mail '{check.mail_value}', ServiceNow '{check.servicenow_value or 'empty'}'"
         for check in mismatched
     )
     return Outcome(MailStatus.FAILED, reason, detail, tuple(checks))
