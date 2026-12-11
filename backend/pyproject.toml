@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "httpx>=0.27"]
+# Google Cloud: Vertex AI sign-in with the service account (ai.provider: vertex). The Docker image installs it.
+gcp = ["google-auth[requests]>=2.30"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

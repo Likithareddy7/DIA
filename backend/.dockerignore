@@ -1,0 +1,12 @@
+# Not needed in the image (and .env must never be in it: secrets come from Secret Manager).
+.env
+.venv/
+data/
+tests/
+gcp/
+scripts/
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+src/*.egg-info/
+README.md

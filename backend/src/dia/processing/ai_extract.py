@@ -307,6 +307,9 @@ class GeminiClient:
     def complete_json(self, system: str, user: str, schema: dict) -> str:
         if not self._key:
             raise RuntimeError("no Gemini API key: set GEMINI_API_KEY in the .env file")
+        return self._generate(system, user, schema)
+
+    def _generate(self, system: str, user: str, schema: dict, headers: dict[str, str] | None = None) -> str:
         response = self._http.post(
             f"/{self.name}:generateContent",
             json={
@@ -314,6 +317,7 @@ class GeminiClient:
                 "contents": [{"role": "user", "parts": [{"text": user}]}],
                 "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
             },
+            headers=headers,
         )
         response.raise_for_status()
         candidate = (response.json().get("candidates") or [{}])[0]
@@ -326,6 +330,67 @@ class GeminiClient:
     def healthy(self) -> bool:
         # Checking for real would cost a request; the key is checked on first use and by `python -m dia ai-check`.
         return bool(self._key)
+
+
+VERTEX_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
+
+
+class VertexClient(GeminiClient):
+    """Gemini on Vertex AI in the team's Google Cloud project, signed in with Google credentials (no API key).
+
+    On Cloud Run the credentials are the service's service account (it needs the Vertex AI User role); on a
+    laptop they come from `gcloud auth application-default login`. The project comes from GOOGLE_CLOUD_PROJECT
+    or the credentials, the region from GOOGLE_CLOUD_LOCATION (default us-central1, or "global").
+    Needs the optional packages: pip install -e ".[gcp]".
+    """
+
+    def __init__(self, model: str, timeout: float, base_url: str = "", project: str = "", location: str = "",
+                 credentials=None, auth_request=None, transport: httpx.BaseTransport | None = None) -> None:
+        self.name = model
+        self._credentials = credentials
+        self._auth_request = auth_request  # what google-auth uses to refresh the token
+        self._project = project or os.environ.get("GOOGLE_CLOUD_PROJECT", "").strip()
+        self._location = location or os.environ.get("GOOGLE_CLOUD_LOCATION", "").strip() or "us-central1"
+        self._base_url = base_url
+        self._timeout = timeout
+        self._transport = transport
+        self._http = None
+
+    def _connect(self) -> None:
+        if self._credentials is None:
+            import google.auth  # optional dependency, see the class docstring
+
+            self._credentials, found_project = google.auth.default(scopes=[VERTEX_SCOPE])
+            self._project = self._project or found_project or ""
+        if not self._project:
+            raise RuntimeError("no Google Cloud project: set GOOGLE_CLOUD_PROJECT")
+        if self._http is None:
+            host = "aiplatform.googleapis.com" if self._location == "global" else f"{self._location}-aiplatform.googleapis.com"
+            url = self._base_url or (
+                f"https://{host}/v1/projects/{self._project}/locations/{self._location}/publishers/google/models"
+            )
+            self._http = httpx.Client(base_url=url.rstrip("/"), timeout=self._timeout, transport=self._transport)
+
+    def _token(self) -> str:
+        if not self._credentials.valid:
+            if self._auth_request is None:
+                from google.auth.transport.requests import Request
+
+                self._auth_request = Request()
+            self._credentials.refresh(self._auth_request)
+        return self._credentials.token
+
+    def complete_json(self, system: str, user: str, schema: dict) -> str:
+        self._connect()
+        return self._generate(system, user, schema, headers={"Authorization": f"Bearer {self._token()}"})
+
+    def healthy(self) -> bool:
+        # Ready when Google credentials and a project are found; a real check costs a request (`python -m dia ai-check`).
+        try:
+            self._connect()
+        except Exception:  # noqa: BLE001
+            return False
+        return True
 
 
 def _strict_schema(schema: dict) -> dict:
@@ -393,12 +458,14 @@ def build_finder(settings) -> AiFieldFinder | None:
         client: LlmClient = AnthropicClient(ai.model, ai.timeout_seconds, ai.base_url)
     elif ai.provider == "gemini":
         client = GeminiClient(gemini_key(), ai.model, ai.timeout_seconds, ai.base_url)
+    elif ai.provider == "vertex":
+        client = VertexClient(ai.model, ai.timeout_seconds, ai.base_url)
     elif ai.provider == "ollama":
         client = OllamaClient(ai.base_url, ai.model, ai.timeout_seconds)
     elif ai.provider == "openai_compatible":
         client = OpenAICompatibleClient(ai.base_url, ai.model, ai.timeout_seconds)
     else:
         raise ValueError(
-            f"Unknown ai.provider {ai.provider!r}; use 'anthropic', 'gemini', 'ollama' or 'openai_compatible'"
+            f"Unknown ai.provider {ai.provider!r}; use 'anthropic', 'gemini', 'vertex', 'ollama' or 'openai_compatible'"
         )
     return AiFieldFinder(client, ai.max_email_chars)

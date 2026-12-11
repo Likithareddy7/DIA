@@ -7,7 +7,7 @@ __pycache__/
 
 # Node
 node_modules/
-dia-dashboard/dist/
+frontend/dist/
 
 # Runtime data (SQLite database and outbox files)
 data/

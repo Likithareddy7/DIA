@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import logging
 import os
 import sys
 from pathlib import Path
@@ -14,6 +13,7 @@ import truststore
 # Python's bundled certificate list does not, so use the Windows certificate store.
 truststore.inject_into_ssl()
 
+from dia import cloud_logging
 from dia.config import CONFIG_ENV_VAR, load_settings
 from dia.html_mail import send_html_files
 from dia.integrations.servicenow import ServiceNowAuthError
@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
         return _serve(args.host, args.port, args.config)
 
     settings = load_settings(args.config)
-    logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    cloud_logging.configure(settings.log_level)
 
     if args.command == "run":
         try:
@@ -162,7 +162,9 @@ def _serve(host: str, port: int, config: str | None) -> int:
 
     if config:
         os.environ[CONFIG_ENV_VAR] = config
-    uvicorn.run("dia.api:create_app", factory=True, host=host, port=port)
+    log_config = cloud_logging.uvicorn_log_config()  # JSON lines for Cloud Logging on Cloud Run
+    uvicorn.run("dia.api:create_app", factory=True, host=host, port=port,
+                **({"log_config": log_config} if log_config else {}))
     return 0
 
 

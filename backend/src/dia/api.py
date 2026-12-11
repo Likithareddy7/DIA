@@ -246,7 +246,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "provider": settings.ai.provider,
             "model": finder.model,
             "reachable": ai_cache["value"],
-            # gemini: only checks that a key is set (a real check costs a request; use `python -m dia ai-check`)
+            # gemini: only checks that a key is set (a real check costs a request; use `python -m dia ai-check`).
+            # vertex: "server" means Google credentials and a project were found.
             "check": "key" if settings.ai.provider in ("gemini", "anthropic") else "server",
         }
 

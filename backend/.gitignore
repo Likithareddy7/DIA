@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Runtime data (SQLite database, mail queue, outbox, MailDev mail directory)
+data/
+
+# Local secrets (ServiceNow password, SharePoint token, AI keys). On Google Cloud they are in Secret Manager.
+.env
+
+# macOS
+.DS_Store

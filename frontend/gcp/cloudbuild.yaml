@@ -1,0 +1,49 @@
+# Cloud Build for the DIA dashboard: build the image, push it to Artifact Registry and deploy it to Cloud Run.
+# Run it from the frontend folder, after the backend is deployed (the backend's gcp/setup.sh does the project
+# set-up for both):
+#
+#   gcloud builds submit --config gcp/cloudbuild.yaml \
+#     --substitutions=_BACKEND_URL=https://dia-backend-....run.app \
+#     --service-account=projects/PROJECT_ID/serviceAccounts/dia-build@PROJECT_ID.iam.gserviceaccount.com
+substitutions:
+  _REGION: us-central1
+  _REPOSITORY: dia
+  _SERVICE: dia-frontend
+  _BACKEND_URL: ""   # the backend Cloud Run URL, without a trailing slash
+  _NETWORK: default
+  _SUBNET: default
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  - id: check
+    name: bash
+    args: ["-c", "test -n '${_BACKEND_URL}' || { echo 'Set _BACKEND_URL (the backend Cloud Run URL).'; exit 1; }"]
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ["build", "-t", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE}:$BUILD_ID", "."]
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ["push", "${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE}:$BUILD_ID"]
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/${_SERVICE}:$BUILD_ID
+      - --region=${_REGION}
+      - --service-account=dia-frontend@$PROJECT_ID.iam.gserviceaccount.com
+      - --set-env-vars=BACKEND_URL=${_BACKEND_URL}
+      # All outgoing traffic goes through the VPC, so the backend (ingress internal) accepts the API calls.
+      - --network=${_NETWORK}
+      - --subnet=${_SUBNET}
+      - --vpc-egress=all-traffic
+      # Reviewers sign in through Identity-Aware Proxy (see README); nobody else can open the dashboard.
+      - --no-allow-unauthenticated
+      - --memory=256Mi
