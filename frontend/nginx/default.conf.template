@@ -1,5 +1,5 @@
-# Filled in by the nginx image at start: ${PORT} (Cloud Run sets it) and ${BACKEND_URL}
-# (the backend's Cloud Run URL, without a trailing slash, e.g. https://dia-backend-abc123-uc.a.run.app).
+# Filled in by the nginx image at start: ${PORT} and ${BACKEND_URL}
+# (the backend's address without a trailing slash; on GKE the Service: http://dia-backend).
 server {
     listen ${PORT};
     root /usr/share/nginx/html;

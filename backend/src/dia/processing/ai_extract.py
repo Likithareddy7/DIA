@@ -338,7 +338,8 @@ VERTEX_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 class VertexClient(GeminiClient):
     """Gemini on Vertex AI in the team's Google Cloud project, signed in with Google credentials (no API key).
 
-    On Cloud Run the credentials are the service's service account (it needs the Vertex AI User role); on a
+    On GKE the credentials are the pod's Google service account through Workload Identity (it needs the
+    Vertex AI User role); on a
     laptop they come from `gcloud auth application-default login`. The project comes from GOOGLE_CLOUD_PROJECT
     or the credentials, the region from GOOGLE_CLOUD_LOCATION (default us-central1, or "global").
     Needs the optional packages: pip install -e ".[gcp]".

@@ -1,6 +1,6 @@
 # DIA POC: Intake Automation (backend)
 
-This is the backend: the Python package `dia` with the email workflow and the API the dashboard calls. The dashboard is in the `frontend` folder, which is its own repository. The design documents (Power Automate export, SFMC templates, architecture) are in the `docs` folder of the main DIA repository. To run on Google Cloud, see [gcp/README.md](gcp/README.md).
+This is the backend: the Python package `dia` with the email workflow and the API the dashboard calls. The dashboard is in the `frontend` folder, which is its own repository. The design documents (Power Automate export, SFMC templates, architecture) are in the `docs` folder of the main DIA repository. To run on Google Cloud (GKE), see [k8s/README.md](k8s/README.md).
 
 Proof of concept for the first step of the DIA action plan. DIA reads Lumen order and case mails from a mailbox, applies the Power Automate routing rules exported in `docs\DIA_20261123070625` (main DIA repository), extracts fields from the HTML tables, renders and sends the outbound mails, updates the configured ServiceNow and SharePoint integrations (mock or live adapters), and shows the results on the React dashboard.
 

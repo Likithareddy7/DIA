@@ -93,7 +93,7 @@ def test_vertex_without_a_project_is_not_ready(monkeypatch):
     assert "GOOGLE_CLOUD_PROJECT" in result.error
 
 
-def test_cloud_run_settings_switch_the_ai_to_vertex(monkeypatch):
+def test_deployment_settings_switch_the_ai_to_vertex(monkeypatch):
     monkeypatch.setenv("DIA_AI_PROVIDER", "vertex")
     monkeypatch.setenv("DIA_AI_MODEL", "gemini-2.5-flash")
     settings = load_settings()
@@ -110,8 +110,9 @@ def test_without_overrides_the_config_file_decides(monkeypatch):
     assert (settings.ai.provider, settings.ai.model) == (raw["ai"]["provider"], raw["ai"]["model"])
 
 
-def test_logs_are_json_lines_with_severity_on_cloud_run(monkeypatch):
-    monkeypatch.setenv("K_SERVICE", "dia-backend")
+def test_logs_are_json_lines_with_severity_on_gke(monkeypatch):
+    monkeypatch.delenv("DIA_LOG_FORMAT", raising=False)
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")  # set in every Kubernetes pod
     assert cloud_logging.use_json()
     record = logging.LogRecord("dia.workflow", logging.WARNING, __file__, 1, "ServiceNow slow: %s ms", (950,), None)
     line = json.loads(cloud_logging.CloudLoggingFormatter().format(record))
@@ -121,10 +122,19 @@ def test_logs_are_json_lines_with_severity_on_cloud_run(monkeypatch):
 
 
 def test_logs_stay_plain_text_on_a_laptop(monkeypatch):
-    monkeypatch.delenv("K_SERVICE", raising=False)
-    monkeypatch.delenv("DIA_LOG_FORMAT", raising=False)
+    for name in ("K_SERVICE", "KUBERNETES_SERVICE_HOST", "DIA_LOG_FORMAT"):
+        monkeypatch.delenv(name, raising=False)
     assert cloud_logging.use_json() is False
     assert cloud_logging.uvicorn_log_config() is None
+
+
+def test_log_format_setting_wins(monkeypatch):
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.0.0.1")
+    monkeypatch.setenv("DIA_LOG_FORMAT", "text")
+    assert cloud_logging.use_json() is False
+    monkeypatch.delenv("KUBERNETES_SERVICE_HOST")
+    monkeypatch.setenv("DIA_LOG_FORMAT", "json")
+    assert cloud_logging.use_json() is True
 
 
 def test_config_env_and_data_live_in_the_backend_folder():
@@ -136,9 +146,40 @@ def test_config_env_and_data_live_in_the_backend_folder():
     assert load_settings().outbox_dir == BACKEND / raw["app"]["outbox_dir"]
 
 
-@pytest.mark.parametrize("path", ["gcp/workflow.yaml", "gcp/cloudbuild.yaml"])
-def test_gcp_files_are_valid_yaml(path):
-    assert yaml.safe_load((BACKEND / path).read_text(encoding="utf-8"))
+def _k8s(name: str) -> list[dict]:
+    return [doc for doc in yaml.safe_load_all((BACKEND / "k8s" / name).read_text(encoding="utf-8")) if doc]
+
+
+def test_kubernetes_files_are_valid_and_listed():
+    kinds = {(doc["kind"], doc["metadata"]["name"]) for name in ("config.yaml", "deployment.yaml", "service.yaml",
+                                                                  "cronjob.yaml", "secret.example.yaml")
+             for doc in _k8s(name)}
+    assert kinds == {("ConfigMap", "dia-backend-config"), ("ServiceAccount", "dia-backend"),
+                     ("Deployment", "dia-backend"), ("Service", "dia-backend"), ("CronJob", "dia-run"),
+                     ("Secret", "dia-backend-secrets")}
+    # The example Secret is never applied by kustomize.
+    assert set(_k8s("kustomization.yaml")[0]["resources"]) == {"config.yaml", "deployment.yaml", "service.yaml",
+                                                               "cronjob.yaml"}
+
+
+def test_kubernetes_wiring_matches_the_app():
+    """The CronJob calls the run endpoint on the Service; the pod reads the settings and keys the app expects."""
+    deployment = _k8s("deployment.yaml")[0]["spec"]["template"]["spec"]
+    container = deployment["containers"][0]
+    assert container["readinessProbe"]["httpGet"]["path"] == "/api/health"
+    assert {ref.get("configMapRef", ref.get("secretRef"))["name"] for ref in container["envFrom"]} == {
+        "dia-backend-config", "dia-backend-secrets"}
+    assert deployment["serviceAccountName"] == "dia-backend"
+    assert container["volumeMounts"][0]["mountPath"] == "/app/data"
+    job = _k8s("cronjob.yaml")[0]["spec"]
+    assert job["concurrencyPolicy"] == "Forbid"
+    assert job["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["args"][-1] == \
+        "http://dia-backend/api/pipeline/run"
+    secret_keys = set(_k8s("secret.example.yaml")[0]["stringData"])
+    assert secret_keys == {"DIA_DATABASE_URL", "DIA_SNOW_USER", "DIA_SNOW_PASSWORD", "SP_ACCESS_TOKEN"}
+    config_map = _k8s("config.yaml")[0]["data"]
+    assert config_map["DIA_AI_PROVIDER"] == "vertex"
+
 
 
 def test_deployed_dashboard_address_may_call_the_api(monkeypatch):

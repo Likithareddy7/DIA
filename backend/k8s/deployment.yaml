@@ -1,0 +1,78 @@
+# DIA backend on GKE: the API and email workflow, with the Cloud SQL Auth Proxy next to it.
+# Replace the <...> placeholders (see README.md in this folder).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dia-backend
+  labels:
+    app: dia-backend
+spec:
+  # One replica: Run now and the every-minute CronJob must not process the same mailbox twice at once, and the
+  # mock ServiceNow/SharePoint store and the outbox copies live on the pod's disk. The data itself is in Cloud SQL.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dia-backend
+  template:
+    metadata:
+      labels:
+        app: dia-backend
+    spec:
+      # Workload Identity: this Kubernetes service account acts as the Google service account (Vertex AI, Cloud SQL).
+      serviceAccountName: dia-backend
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      initContainers:
+        # Cloud SQL Auth Proxy as a native sidecar (GKE 1.29+): starts before DIA and listens on 127.0.0.1:5432.
+        - name: cloud-sql-proxy
+          image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.14.1
+          restartPolicy: Always
+          args:
+            - --private-ip
+            - --port=5432
+            - --structured-logs
+            - <GCP_PROJECT_ID>:<REGION>:<CLOUD_SQL_INSTANCE>
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      containers:
+        - name: dia-backend
+          image: <ARTIFACT_REGISTRY>/dia-backend:<TAG>
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+          envFrom:
+            - configMapRef:
+                name: dia-backend-config
+            - secretRef:
+                name: dia-backend-secrets
+          readinessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        # Outbox copies, the demo mail queue and the mock store. Lost on restart; everything DIA records is in Cloud SQL.
+        - name: data
+          emptyDir: {}

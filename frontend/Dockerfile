@@ -1,4 +1,4 @@
-# DIA dashboard image for Cloud Run. Stage 1 builds the React app; stage 2 serves it with nginx.
+# DIA dashboard image for GKE (see k8s/). Stage 1 builds the React app; stage 2 serves it with nginx.
 # nginx also forwards /api to the backend (BACKEND_URL), so the browser talks to one address and needs no CORS.
 FROM node:22-alpine AS build
 WORKDIR /app

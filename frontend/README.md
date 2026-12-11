@@ -31,28 +31,22 @@ Code layout (`src\`): `pages\` holds the screens, `components\` the shared piece
 | **Fallout view** | What happened, how to resolve, a resolution note, and Retry. |
 | **ServiceNow checks / SharePoint tracker / Email templates / Audit log** | Comparisons, the tracking list, the outbound templates as stored, and every event. |
 
-## Run on Google Cloud (Cloud Run)
+## Run on Google Cloud (GKE)
 
-This is the "Human Review Zone (Cloud Run UI)" of the design. The `Dockerfile` builds the app and serves it with
-nginx. nginx also forwards `/api` to the backend given in `BACKEND_URL`, so the browser only talks to the dashboard's
-own address.
+This is the "Human Review Zone" of the design. The `Dockerfile` builds the app and serves it with nginx. nginx
+also forwards `/api` to the backend given in `BACKEND_URL` (on GKE the backend Service, `http://dia-backend`), so
+the browser only talks to the dashboard's own address and the backend stays inside the cluster.
 
-1. Do the project set-up and deploy the backend first (the backend's `gcp/README.md`).
-2. Deploy from this folder, with the backend URL (no trailing slash):
+1. Deploy the backend first (the backend repository's `k8s/README.md`).
+2. Build the image from this folder and push it to Artifact Registry (DevOps pipeline).
+3. Fill in the `<...>` placeholders in `k8s/` (`<NAMESPACE>`, `<ARTIFACT_REGISTRY>`, `<TAG>`) and run
+   `kubectl apply -k k8s/` in the same namespace as the backend.
+4. Let reviewers in through the team's Gateway: `k8s/httproute.yaml` is an example route for `<DASHBOARD_DOMAIN>`,
+   with a 330-second load balancer timeout because Run now can take a few minutes. Limit who can open it
+   (for example Identity-Aware Proxy on the Gateway's backend).
 
-   ```bash
-   gcloud builds submit --config gcp/cloudbuild.yaml \
-     --substitutions=_BACKEND_URL=https://dia-backend-....run.app \
-     --service-account=projects/PROJECT_ID/serviceAccounts/dia-build@PROJECT_ID.iam.gserviceaccount.com
-   ```
-
-3. Let reviewers in: in the Cloud Console open Cloud Run → `dia-frontend` → Security, turn on Identity-Aware Proxy,
-   and give the reviewers' group the "IAP-secured Web App User" role. Nobody else can open the dashboard.
-
-If the backend is not behind this nginx (for example DevOps puts it on `https://<domain>/be`), build with
+If the backend is not behind this nginx (for example DevOps routes it on `https://<domain>/be`), build with
 `--build-arg VITE_API_BASE_URL=https://<domain>/be` (or set `VITE_API_BASE_URL` for `npm run build`), and set
 `DIA_FRONTEND_ORIGIN` on the backend to the dashboard's address.
 
-The service sends all its outgoing traffic through the VPC network (`--vpc-egress=all-traffic`), because the backend
-only accepts internal traffic. Settings in `gcp/cloudbuild.yaml`: `_REGION`, `_BACKEND_URL`, `_NETWORK`, `_SUBNET`.
-These files have not been deployed to a Google Cloud project yet; try them on a test project first.
+These files have not been applied to a cluster yet; try them in a test namespace first.

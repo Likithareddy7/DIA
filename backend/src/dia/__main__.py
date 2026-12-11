@@ -162,7 +162,7 @@ def _serve(host: str, port: int, config: str | None) -> int:
 
     if config:
         os.environ[CONFIG_ENV_VAR] = config
-    log_config = cloud_logging.uvicorn_log_config()  # JSON lines for Cloud Logging on Cloud Run
+    log_config = cloud_logging.uvicorn_log_config()  # JSON lines for Cloud Logging on GKE
     uvicorn.run("dia.api:create_app", factory=True, host=host, port=port,
                 **({"log_config": log_config} if log_config else {}))
     return 0

@@ -148,6 +148,23 @@ def test_missing_order_fallout_wording_depends_on_branch(settings, store, reposi
     assert any(expected_wording in f["html_body"] for f in fallouts)
 
 
+def test_delay_notice_only_adds_a_work_note(settings, store, repository):
+    """Customer Delay (delay notice): ServiceNow gets a work note and nothing else; no email, no tracker update."""
+    sample = _sample("connection_notice")
+    order = next(r for r in store.collection("servicenow") if sample.order in r.values())
+    before = dict(order)
+    mail = replace(_raw(sample, "delay-1"), sender="orderspecialist@lutest.com",
+                   subject=f"Customer Delay for {sample.order}")
+    _run(settings, store, repository, mail)
+
+    after = next(r for r in store.collection("servicenow") if r["sys_id"] == before["sys_id"])
+    changed = {k for k in after if after.get(k) != before.get(k)}
+    assert changed == {"u_work_notes"}
+    assert after["u_work_notes"].startswith("Order received Connection Notice with Customer Delay on ")
+    assert repository.get_mail("delay-1").status is MailStatus.SENT
+    assert not list(settings.outbox_dir.glob("*.json"))  # no customer email
+
+
 def test_order_confirmation_is_superseded_by_any_later_milestone(settings, store, repository):
     sample = _sample("order_confirmation")
     _set_flag(store, sample.order, "IPConfigEmail")

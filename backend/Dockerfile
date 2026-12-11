@@ -1,4 +1,4 @@
-# DIA backend image for Cloud Run (see gcp/README.md). Cloud Run sets PORT; the API listens on it.
+# DIA backend image for GKE (see k8s/README.md). The API listens on PORT (8080).
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

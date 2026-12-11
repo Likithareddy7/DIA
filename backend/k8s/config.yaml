@@ -1,0 +1,23 @@
+# Settings that are not secret, and the Workload Identity service account. Replace the <...> placeholders.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dia-backend-config
+data:
+  # Vertex AI Gemini (no API key: the pod signs in as the Google service account through Workload Identity).
+  DIA_AI_PROVIDER: vertex
+  DIA_AI_MODEL: gemini-2.5-flash
+  GOOGLE_CLOUD_PROJECT: <GCP_PROJECT_ID>
+  GOOGLE_CLOUD_LOCATION: <REGION>
+  # JSON log lines with a severity for Cloud Logging (also on by default inside Kubernetes).
+  DIA_LOG_FORMAT: json
+  # Only needed when the dashboard calls the backend on another address (not through its nginx /api proxy).
+  DIA_FRONTEND_ORIGIN: ""
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dia-backend
+  annotations:
+    # Google service account with the Vertex AI User, Cloud SQL Client and Logs Writer roles (README.md).
+    iam.gke.io/gcp-service-account: dia-backend@<GCP_PROJECT_ID>.iam.gserviceaccount.com

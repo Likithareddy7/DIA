@@ -1,5 +1,5 @@
 node_modules/
 dist/
-gcp/
+k8s/
 README.md
 .env

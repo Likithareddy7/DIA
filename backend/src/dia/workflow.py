@@ -244,7 +244,7 @@ class Workflow:
                 and raw.sender.strip().lower() not in (ORDER_SPECIALIST_SENDER, CARE_RESPONSE_SENDER)
             )
             return self._fallout(raw, parsed.order_number, notify_fallout, df_connection_notice)
-
+        if parsed.route is Route.CUSTOMER_DELAY:
             return self._customer_delay(parsed, order)
         if parsed.route is Route.DEMARCATION_INFO:
             return self._demarcation(parsed, order)
@@ -324,13 +324,12 @@ class Workflow:
         return failed
 
     def _customer_delay(self, parsed: ParsedMail, order: dict[str, Any]) -> Outcome:
+        """Delay notice: only a work note is added in ServiceNow (team decision). The order status and the
+        order notes stay as they are, no customer email is sent and the SharePoint tracker is not touched."""
         now = self._clock()
         self._patch(
             order,
-            {
-                "u_s_customer_order_status": "Completed - Customer Delay",
-                "u_m_order_notes": f"Order received Connection Notice with Customer Delay on {format_for_display(now)}",
-            },
+            {WORK_NOTES_FIELD: f"Order received Connection Notice with Customer Delay on {format_for_display(now)}"},
         )
         return _ok()
 
@@ -592,5 +591,5 @@ class Workflow:
             "at": self._clock(),
             "sys_id": order["sys_id"],
             "fields": dict(fields),
-            "note": fields.get(ORDER_NOTES_FIELD, ""),
+            "note": fields.get(ORDER_NOTES_FIELD) or fields.get(WORK_NOTES_FIELD, ""),
         })

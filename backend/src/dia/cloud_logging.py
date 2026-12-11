@@ -1,6 +1,6 @@
 """Log format for Google Cloud Logging.
 
-On Cloud Run (the K_SERVICE variable is set) or with DIA_LOG_FORMAT=json, every log line is one JSON object
+Inside Kubernetes/GKE (KUBERNETES_SERVICE_HOST is set), on Cloud Run (K_SERVICE) or with DIA_LOG_FORMAT=json, every log line is one JSON object
 with "severity", "message" and "logger", so Cloud Logging shows the right level and Cloud Monitoring can
 alert on errors. Elsewhere the usual one-line text format is kept.
 
@@ -18,7 +18,9 @@ TEXT_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 def use_json() -> bool:
-    return os.environ.get("DIA_LOG_FORMAT", "").lower() == "json" or bool(os.environ.get("K_SERVICE"))
+    if os.environ.get("DIA_LOG_FORMAT", "").lower() in ("json", "text"):
+        return os.environ["DIA_LOG_FORMAT"].lower() == "json"
+    return bool(os.environ.get("KUBERNETES_SERVICE_HOST") or os.environ.get("K_SERVICE"))
 
 
 class CloudLoggingFormatter(logging.Formatter):
@@ -41,7 +43,7 @@ def configure(level: str = "INFO") -> None:
 
 
 def uvicorn_log_config() -> dict | None:
-    """Log settings for `python -m dia serve`: JSON for uvicorn and the dia loggers on Cloud Run, else uvicorn's own."""
+    """Log settings for `python -m dia serve`: JSON for uvicorn and the dia loggers on GKE, else uvicorn's own."""
     if not use_json():
         return None
     return {

@@ -1,0 +1,15 @@
+# Inside the cluster only: the dashboard (nginx) and the every-minute CronJob call http://dia-backend.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dia-backend
+  labels:
+    app: dia-backend
+spec:
+  type: ClusterIP
+  selector:
+    app: dia-backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

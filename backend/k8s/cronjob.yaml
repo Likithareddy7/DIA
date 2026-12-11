@@ -1,0 +1,52 @@
+# The every-minute run (the design's scheduler + orchestration): calls the backend's Run now endpoint.
+# Retries with a wait when the backend is busy or down. Running twice is safe: DIA skips mails it already stored.
+# The response holds only counts, never order data.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dia-run
+  labels:
+    app: dia-run
+spec:
+  schedule: "* * * * *"
+  # A run that takes longer than a minute is not started a second time.
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 50
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 330
+      ttlSecondsAfterFinished: 3600
+      template:
+        metadata:
+          labels:
+            app: dia-run
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+          containers:
+            - name: run
+              image: curlimages/curl:8.11.1
+              args:
+                - --silent
+                - --show-error
+                - --fail
+                - --retry
+                - "3"
+                - --retry-delay
+                - "10"
+                - --retry-all-errors
+                - --max-time
+                - "300"
+                - -X
+                - POST
+                - http://dia-backend/api/pipeline/run
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { memory: 64Mi }
+              securityContext:
+                allowPrivilegeEscalation: false

@@ -1,0 +1,9 @@
+# kubectl apply -k k8s/   (after the Secret dia-backend-secrets exists in the namespace; see README.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: <NAMESPACE>
+resources:
+  - config.yaml
+  - deployment.yaml
+  - service.yaml
+  - cronjob.yaml

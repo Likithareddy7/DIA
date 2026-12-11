@@ -95,7 +95,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
     notifications = raw["notifications"]
     integrations = raw["integrations"]
     ai = dict(raw.get("ai") or {})
-    # Deployments (Cloud Run) choose the AI model without a config edit: DIA_AI_PROVIDER and DIA_AI_MODEL win.
+    # Deployments (GKE) choose the AI model without a config edit: DIA_AI_PROVIDER and DIA_AI_MODEL win.
     for key, env_var in (("provider", "DIA_AI_PROVIDER"), ("model", "DIA_AI_MODEL")):
         if os.environ.get(env_var, "").strip():
             ai[key] = os.environ[env_var].strip()

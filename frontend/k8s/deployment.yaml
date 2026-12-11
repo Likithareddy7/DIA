@@ -1,0 +1,42 @@
+# DIA dashboard on GKE: nginx serves the React app and forwards /api to the backend Service in the same namespace.
+# Replace the <...> placeholders (see the README in this folder's parent).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dia-frontend
+  labels:
+    app: dia-frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: dia-frontend
+  template:
+    metadata:
+      labels:
+        app: dia-frontend
+    spec:
+      containers:
+        - name: dia-frontend
+          image: <ARTIFACT_REGISTRY>/dia-frontend:<TAG>
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+            # The backend Service (backend/k8s/service.yaml), without a trailing slash.
+            - name: BACKEND_URL
+              value: http://dia-backend
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false

@@ -1,0 +1,32 @@
+# EXAMPLE: how reviewers reach the dashboard through the team's Gateway (Gateway API). DevOps owns the Gateway;
+# replace the <...> placeholders or swap this for the team's own route. Only the dashboard is exposed: its nginx
+# forwards /api to the backend inside the cluster, so the backend needs no route of its own.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: dia-frontend
+spec:
+  parentRefs:
+    - name: <GATEWAY_NAME>
+      namespace: <GATEWAY_NAMESPACE>
+  hostnames:
+    - <DASHBOARD_DOMAIN>
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      backendRefs:
+        - name: dia-frontend
+          port: 80
+---
+# Run now can take up to 5 minutes: give the load balancer a longer timeout than its 30-second default.
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: dia-frontend
+spec:
+  default:
+    timeoutSec: 330
+  targetRef:
+    group: ""
+    kind: Service
+    name: dia-frontend
