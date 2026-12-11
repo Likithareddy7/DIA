@@ -25,6 +25,8 @@ from dia.processing.system_fill import site_address, system_value
 from dia.rendering import TEMPLATE_BY_ROUTE, render
 
 FALLOUT_TEMPLATE = "AutomationFallout_Salesforce.html"
+# Flow's DF Case Handler Connection Notice fallout (Power Automate "Fallout_Notification_-_Default_Case_Connection_Notice").
+DF_CONNECTION_NOTICE_FALLOUT_TEMPLATE = "AutomationFallout_ConnectionNotice.html"
 FALLOUT_SUBJECT = "Automation Fallout - No record found for {order} in  Service Now DIA Order List"
 
 # Route -> (SharePoint flag column, SharePoint sent-on column). Flag set means "already sent".
@@ -78,6 +80,9 @@ SUBJECTS: dict[Route, str] = {
     Route.TECHNICAL_DISPATCH: "Brightspeed Order {order} - Dispatch ",
     Route.CONNECTION_NOTICE: "Brightspeed Order {order}  - Connection Notice and Activation",
 }
+# Flow's DF Case Handler and Care Response CN branches use a single space before the dash.
+CONNECTION_NOTICE_DF_SUBJECT = "Brightspeed Order {order} - Connection Notice and Activation"
+ORDER_SPECIALIST_SENDER = "orderspecialist@lutest.com"
 
 CUSTOMER_EMAIL_FIELD = "u_contactemail"
 SALES_CONTACT_FIELD = "u_brspsalescontactemail"
@@ -204,8 +209,12 @@ class Workflow:
         if order is None:
             order = self._snow.find_order(parsed.order_number)
         if order is None:
-            return self._fallout(raw, parsed.order_number, notify_fallout)
-        if parsed.route is Route.CUSTOMER_DELAY:
+            df_connection_notice = (
+                parsed.route is Route.CONNECTION_NOTICE
+                and raw.sender.strip().lower() not in (ORDER_SPECIALIST_SENDER, CARE_RESPONSE_SENDER)
+            )
+            return self._fallout(raw, parsed.order_number, notify_fallout, df_connection_notice)
+
             return self._customer_delay(parsed, order)
         if parsed.route is Route.DEMARCATION_INFO:
             return self._demarcation(parsed, order)
@@ -236,23 +245,37 @@ class Workflow:
         )
         return _ok()
 
-    def _fallout(self, raw: RawMail, order_number: str, notify: bool = True) -> Outcome:
+    def _fallout(self, raw: RawMail, order_number: str, notify: bool = True, df_connection_notice: bool = False) -> Outcome:
         """No ServiceNow order: alert the internal fallout recipients at once (no customer is involved,
-        so this alert does not wait for dashboard approval), then mark the mail ORDER_NOT_FOUND."""
+        so this alert does not wait for dashboard approval), then mark the mail ORDER_NOT_FOUND.
+        df_connection_notice=True uses the flow's DF Case Handler Connection Notice wording."""
         failed = _failed(FailureReason.ORDER_NOT_FOUND, f"No ServiceNow record for {order_number}")
         if not notify:
             return failed
         now = self._clock()
-        html = render(
-            FALLOUT_TEMPLATE,
-            {
-                "Final_Opportunity_ID": order_number,
-                "triggerOutputs()?['body/subject']": raw.subject,
-                "triggerOutputs()?['body/body']": raw.body_text or extract_text(raw.body_html),
-                "workflow()": raw.message_id,
-                "COPYRIGHTS": str(self._settings.copyright_year),
-            },
-        )
+        body = raw.body_text or extract_text(raw.body_html)
+        if df_connection_notice:
+            html = render(
+                DF_CONNECTION_NOTICE_FALLOUT_TEMPLATE,
+                {
+                    "DFCN_ON_Order_Number": order_number,
+                    "variables('EmailSubject')": raw.subject,
+                    "variables('EmailFrom')": raw.sender,
+                    "triggerOutputs()?['body/body']": body,
+                    "workflow()": raw.message_id,
+                },
+            )
+        else:
+            html = render(
+                FALLOUT_TEMPLATE,
+                {
+                    "Final_Opportunity_ID": order_number,
+                    "triggerOutputs()?['body/subject']": raw.subject,
+                    "triggerOutputs()?['body/body']": body,
+                    "workflow()": raw.message_id,
+                    "COPYRIGHTS": str(self._settings.copyright_year),
+                },
+            )
         outbound = OutboundMail(
             route=Route.SALESFORCE_FALLOUT.value,
             order_number=order_number,
@@ -315,6 +338,9 @@ class Workflow:
         now = self._clock()
         external_ccd = route is Route.CUSTOMER_COMMIT_DATE and raw.subject.strip().lower().startswith(EXTERNAL_CCD_PREFIX)
         care_response = raw.sender.strip().lower() == CARE_RESPONSE_SENDER
+        subject_template = SUBJECTS[route]
+        if route is Route.CONNECTION_NOTICE and ORDER_SPECIALIST_SENDER not in raw.sender.strip().lower():
+            subject_template = CONNECTION_NOTICE_DF_SUBJECT
 
         # Revised (and other non-"[External] Customer Commit Date") commit-date mails only update ServiceNow:
         # no customer mail and no SharePoint flag. Same fields and note as the Power Automate flow's else branch.
@@ -368,7 +394,7 @@ class Workflow:
                     from_address=self._settings.from_address,
                     to=(),
                     bcc=bcc,
-                    subject=SUBJECTS[route].format(order=order_number),
+                    subject=subject_template.format(order=order_number),
                     html_body=html,
                     created_at=now,
                     source_message_id=raw.message_id,
@@ -383,7 +409,7 @@ class Workflow:
             from_address=self._settings.from_address,
             to=to,
             bcc=bcc,
-            subject=SUBJECTS[route].format(order=order_number),
+            subject=subject_template.format(order=order_number),
             html_body=html,
             created_at=now,
             source_message_id=raw.message_id,
