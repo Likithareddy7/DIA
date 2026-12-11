@@ -31,8 +31,8 @@ def _record(message_id: str, received_at: datetime) -> MailRecord:
                       sender="orderspecialist@lutest.com", received_at=received_at, status=MailStatus.SENT)
 
 
-def test_evening_mail_in_utc_counts_on_the_local_day(tmp_path, new_york_time):
-    repository = MailRepository(tmp_path / "dia.db")
+def test_evening_mail_in_utc_counts_on_the_local_day(database_url, new_york_time):
+    repository = MailRepository(database_url)
     # 10:07 pm EST on 7 Dec is 03:07 UTC on 8 Dec.
     repository.save(_record("utc-evening", datetime(2026, 12, 8, 3, 7, tzinfo=timezone.utc)))
     repository.save(_record("local-morning", datetime(2026, 12, 7, 9, 0)))  # no zone: already local

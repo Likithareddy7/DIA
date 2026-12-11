@@ -10,6 +10,7 @@ test_pipeline.py, test_ai_scan.py and test_dashboard_api.py.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import replace
 from datetime import datetime
@@ -45,7 +46,6 @@ def settings(tmp_path):
     base = load_settings()
     return replace(
         base,
-        database_path=tmp_path / "dia.db",
         mock_store_path=tmp_path / "mock.json",
         outbox_dir=tmp_path / "outbox",
         integrations=replace(base.integrations, servicenow_mode="mock", sharepoint_mode="mock"),
@@ -63,7 +63,7 @@ def store(settings):
 
 @pytest.fixture
 def repository(settings):
-    return MailRepository(settings.database_path)
+    return MailRepository(settings.database_url)
 
 
 def _sample(family: str, variant: int = 1):
@@ -123,6 +123,29 @@ def test_same_level_email_is_still_sent(settings, store, repository):
     _set_flag(store, sample.order, "FOCEmail")  # FOC and IP Config are both "design, build & test"
     _run(settings, store, repository, _raw(sample))
     assert repository.get_mail(f"sample-{sample.number:02d}").status is MailStatus.SENT
+
+
+@pytest.mark.parametrize(("sender", "subject_gap"), [
+    ("orderspecialist@lutest.com", "  "),  # Order Specialist branch keeps the double space
+    ("dfcasehandler@lumen.com", " "),      # DF Case Handler branch uses a single space
+])
+def test_connection_notice_subject_depends_on_branch(settings, store, repository, sender, subject_gap):
+    sample = _sample("connection_notice")
+    mail = replace(_raw(sample), sender=sender)
+    _run(settings, store, repository, mail)
+    subject = next(json.loads(f.read_text(encoding="utf-8"))["subject"] for f in settings.outbox_dir.glob("*.json"))
+    assert subject == f"Brightspeed Order {sample.order}{subject_gap}- Connection Notice and Activation"
+
+
+@pytest.mark.parametrize(("sender", "expected_wording"), [
+    ("dfcasehandler@lumen.com", "Connection Notice either due to Order"),  # flow's DF fallout wording
+    ("orderspecialist@lutest.com", "Automation failed due to Opportunity ID"),  # generic fallout for other branches
+])
+def test_missing_order_fallout_wording_depends_on_branch(settings, store, repository, sender, expected_wording):
+    sample = _sample("connection_notice", 4)  # variant 4: order is not in ServiceNow, so it falls out
+    _run(settings, store, repository, replace(_raw(sample), sender=sender))
+    fallouts = [json.loads(f.read_text(encoding="utf-8")) for f in settings.outbox_dir.glob("*.json")]
+    assert any(expected_wording in f["html_body"] for f in fallouts)
 
 
 def test_order_confirmation_is_superseded_by_any_later_milestone(settings, store, repository):

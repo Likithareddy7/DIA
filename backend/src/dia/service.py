@@ -10,7 +10,14 @@ from urllib.parse import quote, urlsplit
 from dia.config import Settings
 from dia.delivery import CompositeDelivery, Delivery, OutboundMail, OutboxDelivery, RecordingDelivery, SmtpDelivery
 from dia.domain import FailureReason, MailRecord, MailStatus, ParsedMail, RawMail, Route
-from dia.history import SERVICENOW_UPDATED, record_outcome, record_snow_updates
+from dia.history import (
+    SERVICENOW_UPDATED,
+    TRIGGER_APPROVED,
+    TRIGGER_EDITED,
+    TRIGGER_RETRY,
+    record_actions,
+    record_outcome,
+)
 from dia.processing.fields import FieldError
 from dia.processing.parse import check_fields
 from dia.processing.routing import is_customer_email
@@ -22,7 +29,7 @@ from dia.processing.ai_extract import build_finder
 from dia.samples import build_catalog, build_lumen_order_confirmation_sample, seed_mock_store
 from dia.sources.maildev import MailDevSource
 from dia.storage import MailRepository
-from dia.workflow import ORDER_NOTES_FIELD, WORK_NOTES_FIELD, Outcome, Workflow
+from dia.workflow import ORDER_NOTES_FIELD, WORK_NOTES_FIELD, Outcome, Workflow, WorkflowActions
 
 
 def _servicenow(settings: Settings, store: JsonStore) -> ServiceNowClient:
@@ -83,7 +90,7 @@ def run_pipeline(
 
     reset: clear DIA's database and, in mock mode, reseed the sample ServiceNow orders and SharePoint rows.
     """
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     store = JsonStore(settings.mock_store_path)
     servicenow = _servicenow(settings, store)
     sharepoint = _sharepoint(settings, store)
@@ -158,13 +165,15 @@ def send_review(settings: Settings, repository: MailRepository, message_id: str)
                          order_number=parsed.order_number)
     try:
         outcome = workflow.handle(raw, parsed, approved=True, approved_draft=draft)
-    except Exception:
-        record_snow_updates(repository, message_id, workflow.take_snow_updates(), parsed.order_number)
+    except Exception as exc:
+        failed = _updated(record, MailStatus.FAILED, FailureReason.STORE_ERROR, f"Unexpected error: {exc}")
+        record_actions(repository, failed, workflow.take_actions(), parsed.order_number, TRIGGER_APPROVED)
         repository.release_review(message_id)
         raise
-    record_snow_updates(repository, message_id, workflow.take_snow_updates(), parsed.order_number)
+    actions = workflow.take_actions()
     updated = _updated(record, outcome.status, outcome.failure_reason, outcome.failure_detail)
     repository.save(updated)
+    record_actions(repository, updated, actions, parsed.order_number, TRIGGER_APPROVED)
     if outcome.checks:
         repository.save_checks(message_id, outcome.checks)
     record_outcome(repository, updated, datetime.now(), parsed.order_number)
@@ -284,11 +293,13 @@ def retry_review(settings: Settings, repository: MailRepository, message_id: str
     repository.add_event(message_id, datetime.now(), "RETRY", detail="Retry started from the dashboard",
                          order_number=parsed.order_number)
     flags = review_flags(payload["parsed"])
-    outcome = _handle_for_review(_workflow(settings, repository), raw, parsed, payload, repository=repository, notify_fallout=False,
-                                 hold_for_review=needs_review(flags))
+    outcome, actions = _handle_for_review(_workflow(settings, repository), raw, parsed, payload, repository=repository,
+                                          record=record, triggered_by=TRIGGER_RETRY, notify_fallout=False,
+                                          hold_for_review=needs_review(flags))
     outcome = mark_review_outcome(outcome, flags)
     updated = _updated(record, outcome.status, outcome.failure_reason, outcome.failure_detail)
     repository.save(updated)
+    record_actions(repository, updated, actions, parsed.order_number, TRIGGER_RETRY)
     if outcome.checks:
         repository.save_checks(message_id, outcome.checks)
     payload["draft"] = outbound_json(outcome.draft)
@@ -344,6 +355,7 @@ def edit_fields(
     repository.add_event(message_id, datetime.now(), "FIELDS_EDITED",
                          detail="Reviewer entered: " + ", ".join(sorted(cleaned)), order_number=order_number or None)
 
+    actions = None
     if missing or invalid:
         reason = FailureReason.MISSING_FIELD if missing else FailureReason.INVALID_FORMAT
         detail = f"missing {', '.join(missing)}" if missing else f"not valid: {', '.join(invalid)}"
@@ -352,8 +364,9 @@ def edit_fields(
     else:
         raw, parsed = _review_mail(payload)
         flags = review_flags(parsed_data)
-        outcome = _handle_for_review(_workflow(settings, repository), raw, parsed, payload, repository=repository,
-                                     hold_for_review=needs_review(flags))
+        outcome, actions = _handle_for_review(_workflow(settings, repository), raw, parsed, payload,
+                                              repository=repository, record=record, triggered_by=TRIGGER_EDITED,
+                                              hold_for_review=needs_review(flags))
         outcome = mark_review_outcome(outcome, flags)
         updated = _updated(record, outcome.status, outcome.failure_reason, outcome.failure_detail)
         if outcome.checks:
@@ -361,6 +374,8 @@ def edit_fields(
         payload["draft"] = outbound_json(outcome.draft)
     repository.save(updated)
     repository.save_review(message_id, payload)
+    if actions is not None:
+        record_actions(repository, updated, actions, order_number or None, TRIGGER_EDITED)
     record_outcome(repository, updated, datetime.now(), order_number or None)
     return updated
 
@@ -380,23 +395,28 @@ def close_mail(repository: MailRepository, message_id: str, note: str) -> MailRe
 
 def _handle_for_review(
     workflow: Workflow, raw: RawMail, parsed: ParsedMail, payload: dict[str, Any],
-    repository: MailRepository | None = None, **kwargs: Any
-) -> Outcome:
+    repository: MailRepository | None = None, record: MailRecord | None = None, triggered_by: str = "",
+    **kwargs: Any
+) -> tuple[Outcome, WorkflowActions]:
     """Run the workflow; a value it cannot use (e.g. a bad date) puts the mail back in review.
 
-    With a repository, every ServiceNow update the run made is logged in the mail's history.
+    Returns the outcome and what the run did (log it with record_actions once the new status is saved).
+    If the run fails unexpectedly, what it already did is logged here (with a repository and record).
     """
     try:
-        return workflow.handle(raw, parsed, **kwargs)
+        outcome = workflow.handle(raw, parsed, **kwargs)
     except FieldError as exc:
         invalid = payload["parsed"].setdefault("invalid", [])
         for name in exc.fields:
             if name not in invalid:
                 invalid.append(name)
-        return Outcome(MailStatus.PENDING, exc.reason, exc.detail)
-    finally:
-        if repository is not None:
-            record_snow_updates(repository, raw.message_id, workflow.take_snow_updates(), parsed.order_number)
+        outcome = Outcome(MailStatus.PENDING, exc.reason, exc.detail)
+    except Exception as exc:
+        if repository is not None and record is not None:
+            failed = _updated(record, MailStatus.FAILED, FailureReason.STORE_ERROR, f"Unexpected error: {exc}")
+            record_actions(repository, failed, workflow.take_actions(), parsed.order_number, triggered_by)
+        raise
+    return outcome, workflow.take_actions()
 
 
 def _review_routes() -> tuple[Route, ...]:

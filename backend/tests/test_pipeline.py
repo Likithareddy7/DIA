@@ -61,7 +61,6 @@ def settings(tmp_path):
     # Tests never call live systems, whatever the local config file says.
     return replace(
         base,
-        database_path=tmp_path / "dia.db",
         mock_store_path=tmp_path / "mock.json",
         outbox_dir=tmp_path / "outbox",
         integrations=replace(base.integrations, servicenow_mode="mock", sharepoint_mode="mock"),
@@ -86,7 +85,7 @@ def pipeline_parts(settings, store):
         delivery=OutboxDelivery(settings.outbox_dir),
         clock=lambda: datetime(2026, 11, 23, 10, 0),
     )
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     return catalog, workflow, repository, settings
 
 
@@ -138,7 +137,7 @@ def test_reset_does_not_clear_records_when_live_credentials_are_missing(settings
             sharepoint_mode="mock",
         ),
     )
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     repository.save(
         MailRecord(
             message_id="keep-me",
@@ -512,7 +511,7 @@ def test_dashboard_can_reject_pending_mail(pipeline_parts, store):
 
 
 def test_dashboard_mails_support_inclusive_date_ranges(settings):
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     for message_id, received_at in (
         ("before", datetime(2026, 10, 24, 23, 59)),
         ("from", datetime(2026, 10, 25, 0, 0)),

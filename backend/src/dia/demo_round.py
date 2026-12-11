@@ -187,7 +187,7 @@ def _save_state(path: Path, state: dict[str, Any]) -> None:
 def reset_demo(settings: Any) -> list[str]:
     """Start a demo from nothing: empty dashboard, empty MailDev inbox, no queued emails, no "already sent" flags.
 
-    A copy of the database, the mock store and any queued emails goes to data/backups/before-reset-<time> first.
+    A copy of every database table (JSON), the mock store and any queued emails goes to data/backups/before-reset-<time> first.
     ServiceNow orders are left alone: every round uses new order numbers, so old orders do not get in the way.
     Returns what was done, one line per step.
     """
@@ -199,15 +199,16 @@ def reset_demo(settings: Any) -> list[str]:
     from dia.storage import MailRepository
 
     done: list[str] = []
-    backup = settings.database_path.parent / "backups" / f"before-reset-{datetime.now():%Y%m%d-%H%M%S}"
+    backup = settings.mock_store_path.parent / "backups" / f"before-reset-{datetime.now():%Y%m%d-%H%M%S}"
     backup.mkdir(parents=True, exist_ok=True)
-    for path in (settings.database_path, settings.mock_store_path):
-        if path.exists():
-            shutil.copy2(path, backup / path.name)
-    done.append(f"Backup: {backup}")
+    repository = MailRepository(settings.database_url)
+    (backup / "database.json").write_text(json.dumps(repository.export_tables(), indent=1), encoding="utf-8")
+    if settings.mock_store_path.exists():
+        shutil.copy2(settings.mock_store_path, backup / settings.mock_store_path.name)
+    done.append(f"Backup: {backup} (every database table in database.json)")
 
-    MailRepository(settings.database_path).reset()
-    done.append("Dashboard data cleared (emails, history, sent emails, runs)")
+    repository.reset()
+    done.append("Database cleared (emails, history, sent emails, runs, email audit trail)")
 
     if settings.integrations.sharepoint_mode == "mock":
         store = JsonStore(settings.mock_store_path)

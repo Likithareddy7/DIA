@@ -61,7 +61,6 @@ def settings(tmp_path):
     base = load_settings()
     return replace(
         base,
-        database_path=tmp_path / "dia.db",
         mock_store_path=tmp_path / "mock.json",
         outbox_dir=tmp_path / "outbox",
         integrations=replace(base.integrations, servicenow_mode="mock", sharepoint_mode="mock"),
@@ -78,7 +77,7 @@ def store(settings):
 
 @pytest.fixture
 def repository(settings):
-    return MailRepository(settings.database_path)
+    return MailRepository(settings.database_url)
 
 
 def _ip_sample():

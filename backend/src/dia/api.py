@@ -132,7 +132,7 @@ def _mail_json(
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or load_settings()
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     enabled = enabled_routes(settings)  # None = every template
     app = FastAPI(title="DIA dashboard API", version="0.2.0")
     app.add_middleware(CORSMiddleware, allow_origins=dashboard_origins(), allow_methods=["*"], allow_headers=["*"])
@@ -289,6 +289,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         end_date: str | None = Query(default=None, pattern=DAY_PATTERN),
     ) -> list[dict[str, object]]:
         return repository.list_events_between(*_range(start_date, end_date))
+
+    @app.get("/api/email-audit")
+    def email_audit(
+        message_id: str | None = Query(default=None, max_length=500),
+        order_number: str | None = Query(default=None, max_length=100),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> list[dict[str, object]]:
+        """Email audit trail, newest first: per action, the Lumen email, the Brightspeed email, the ServiceNow
+        notes and fields, and the SharePoint tracker update (filter by mail or order number)."""
+        return repository.list_audit(message_id=message_id, order_number=order_number, limit=limit)
 
     @app.get("/api/sent-emails/{email_id}")
     def sent_email(email_id: int) -> dict[str, object]:

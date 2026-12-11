@@ -10,7 +10,7 @@ from typing import Any
 from dia.delivery import OutboundMail
 from dia.domain import FailureReason, FieldCheck, MailRecord, MailStatus, ParsedMail, RawMail, Route
 from dia.integrations.servicenow import ServiceNowAuthError
-from dia.history import record_outcome, record_snow_updates
+from dia.history import TRIGGER_AUTOMATIC, record_actions, record_outcome
 from dia.processing.fields import FieldError
 from dia.processing.ai_extract import AI_ROUTES, TEMPLATE_FIELDS, AiFieldFinder, AiResult
 from dia.processing.parse import PartialParse, check_fields, check_value, parse, parse_partial, to_parsed
@@ -63,9 +63,9 @@ class Pipeline:
                 if route is not None and route not in self._enabled:
                     summary.ignored_other_templates += 1
                     continue
-            self._workflow.take_snow_updates()  # start clean for this mail
+            self._workflow.take_actions()  # start clean for this mail
             record, checks, review_payload = self._process(raw)
-            snow_updates = self._workflow.take_snow_updates()
+            actions = self._workflow.take_actions()
             self._repo.save(record)
             if checks:
                 self._repo.save_checks(record.message_id, checks)
@@ -90,7 +90,7 @@ class Pipeline:
                                "ServiceNow values matched and the order was not a duplicate",
                         order_number=order_number,
                     )
-            record_snow_updates(self._repo, record.message_id, snow_updates, order_number)
+            record_actions(self._repo, record, actions, order_number, TRIGGER_AUTOMATIC, self._clock())
             record_outcome(self._repo, record, self._clock(), order_number)
             summary.count(record.status)
         log.info("pipeline finished: %s", summary)

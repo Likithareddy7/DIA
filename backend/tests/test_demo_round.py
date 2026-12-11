@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from dataclasses import replace
 from datetime import datetime
 
@@ -40,7 +42,6 @@ def settings(tmp_path):
     base = load_settings()
     return replace(
         base,
-        database_path=tmp_path / "dia.db",
         mock_store_path=tmp_path / "mock.json",
         outbox_dir=tmp_path / "outbox",
         html_mail_dir=tmp_path / "queue",
@@ -59,7 +60,7 @@ def _raw(path, n: int) -> RawMail:
 def test_each_round_brings_one_email_per_template_with_rotating_outcomes(settings):
     store = JsonStore(settings.mock_store_path)
     servicenow = MockServiceNow(store)
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     workflow = Workflow(settings, servicenow=servicenow, sharepoint=MockSharePoint(store),
                         delivery=OutboxDelivery(settings.outbox_dir))
     routes = enabled_routes(settings)
@@ -95,7 +96,7 @@ def test_reset_demo_starts_from_nothing_and_keeps_a_backup(settings, tmp_path):
     store = JsonStore(settings.mock_store_path)
     store.collection("sharepoint").append({"Title": "OPP-1001", "IPConfigEmail": True, "IPConfigEmailSentOn": "x"})
     store.save()
-    repository = MailRepository(settings.database_path)
+    repository = MailRepository(settings.database_url)
     queue_demo_round(settings.html_mail_dir, settings.html_mail_dir / "demo_rounds.json", MockServiceNow(store), None)
     mail = _raw(sorted(settings.html_mail_dir.glob("*.html"))[0], 1)
     Pipeline(StubSource([mail]), Workflow(settings, servicenow=MockServiceNow(store), sharepoint=MockSharePoint(store),
@@ -109,6 +110,6 @@ def test_reset_demo_starts_from_nothing_and_keeps_a_backup(settings, tmp_path):
     assert row["IPConfigEmail"] is False and "IPConfigEmailSentOn" not in row
     assert list(settings.html_mail_dir.glob("*.html")) == []
     backup = next((tmp_path / "backups").glob("before-reset-*"))
-    assert (backup / "dia.db").exists() and list((backup / "mail_queue").glob("*.html"))
+    assert "mails" in json.loads((backup / "database.json").read_text()) and list((backup / "mail_queue").glob("*.html"))
     assert any("MailDev inbox not emptied" in line for line in lines)
     assert (settings.html_mail_dir / "demo_rounds.json").exists()  # order numbers keep counting up

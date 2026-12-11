@@ -133,7 +133,7 @@ def test_config_env_and_data_live_in_the_backend_folder():
     assert config.DEFAULT_CONFIG_PATH.is_file()
     assert env.ENV_FILE == BACKEND / ".env"
     raw = yaml.safe_load(config.DEFAULT_CONFIG_PATH.read_text(encoding="utf-8"))
-    assert load_settings().database_path == BACKEND / raw["app"]["database_path"]
+    assert load_settings().outbox_dir == BACKEND / raw["app"]["outbox_dir"]
 
 
 @pytest.mark.parametrize("path", ["gcp/workflow.yaml", "gcp/cloudbuild.yaml"])
@@ -150,16 +150,13 @@ def test_deployed_dashboard_address_may_call_the_api(monkeypatch):
     assert dashboard_origins()[-2:] == ["https://dia.example.test", "https://review.example.test"]
 
 
-def test_cors_allows_only_known_dashboard_addresses(monkeypatch, tmp_path):
-    from dataclasses import replace
-
+def test_cors_allows_only_known_dashboard_addresses(monkeypatch):
     from fastapi.testclient import TestClient
 
     from dia.api import create_app
 
     monkeypatch.setenv("DIA_FRONTEND_ORIGIN", "https://dia.example.test")
-    settings = replace(load_settings(), database_path=tmp_path / "dia.db")
-    client = TestClient(create_app(settings))
+    client = TestClient(create_app(load_settings()))  # conftest points the database at a throwaway schema
     allowed = client.get("/api/health", headers={"Origin": "https://dia.example.test"})
     other = client.get("/api/health", headers={"Origin": "https://elsewhere.example.test"})
     assert allowed.headers.get("access-control-allow-origin") == "https://dia.example.test"

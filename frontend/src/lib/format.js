@@ -134,6 +134,7 @@ export const EVENT_LABELS = {
   AI_SCAN: "AI Scan",
   AI_AUTO_SENT: "Automatically Sent After AI Validation",
   SERVICENOW_UPDATED: "ServiceNow Order Updated",
+  SHAREPOINT_UPDATED: "SharePoint Tracker Updated",
   CLOSED: "Closed as Handled Manually",
 };
 

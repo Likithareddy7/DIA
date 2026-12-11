@@ -61,7 +61,9 @@ class ReviewSettings:
 
 @dataclass(frozen=True)
 class Settings:
-    database_path: Path
+    # PostgreSQL connection URL, e.g. postgresql://dia:dia@localhost:5432/dia.
+    # DIA_DATABASE_URL (shell or .env) overrides app.database_url, so passwords stay out of the YAML file.
+    database_url: str
     outbox_dir: Path
     html_mail_dir: Path
     mock_store_path: Path
@@ -99,7 +101,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
             ai[key] = os.environ[env_var].strip()
     review = raw.get("review") or {}
     return Settings(
-        database_path=_resolve(app["database_path"]),
+        database_url=os.environ.get("DIA_DATABASE_URL") or str(app["database_url"]),
         outbox_dir=_resolve(app["outbox_dir"]),
         html_mail_dir=_resolve(app.get("html_mail_dir", "data/mail_queue")),
         mock_store_path=_resolve(app["mock_store_path"]),

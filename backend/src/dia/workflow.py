@@ -7,7 +7,7 @@ send the mail, update ServiceNow, then set the SharePoint flag.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -25,6 +25,8 @@ from dia.processing.system_fill import site_address, system_value
 from dia.rendering import TEMPLATE_BY_ROUTE, render
 
 FALLOUT_TEMPLATE = "AutomationFallout_Salesforce.html"
+# Flow's DF Case Handler Connection Notice fallout (Power Automate "Fallout_Notification_-_Default_Case_Connection_Notice").
+DF_CONNECTION_NOTICE_FALLOUT_TEMPLATE = "AutomationFallout_ConnectionNotice.html"
 FALLOUT_SUBJECT = "Automation Fallout - No record found for {order} in  Service Now DIA Order List"
 
 # Route -> (SharePoint flag column, SharePoint sent-on column). Flag set means "already sent".
@@ -78,6 +80,9 @@ SUBJECTS: dict[Route, str] = {
     Route.TECHNICAL_DISPATCH: "Brightspeed Order {order} - Dispatch ",
     Route.CONNECTION_NOTICE: "Brightspeed Order {order}  - Connection Notice and Activation",
 }
+# Flow's DF Case Handler and Care Response CN branches use a single space before the dash.
+CONNECTION_NOTICE_DF_SUBJECT = "Brightspeed Order {order} - Connection Notice and Activation"
+ORDER_SPECIALIST_SENDER = "orderspecialist@lutest.com"
 
 CUSTOMER_EMAIL_FIELD = "u_contactemail"
 SALES_CONTACT_FIELD = "u_brspsalescontactemail"
@@ -122,6 +127,18 @@ class Outcome:
     failure_detail: str | None = None
     checks: tuple[FieldCheck, ...] = ()
     draft: OutboundMail | None = None
+
+
+@dataclass
+class WorkflowActions:
+    """What one workflow run did outside DIA: emails sent, ServiceNow updates, SharePoint tracker updates."""
+
+    emails: list[dict[str, Any]] = field(default_factory=list)       # {"at", "mail": OutboundMail}
+    servicenow: list[dict[str, Any]] = field(default_factory=list)   # {"at", "sys_id", "fields", "note"}
+    sharepoint: list[dict[str, Any]] = field(default_factory=list)   # {"at", "row_id", "fields", "created"}
+
+    def __bool__(self) -> bool:
+        return bool(self.emails or self.servicenow or self.sharepoint)
 
 
 def _ok() -> Outcome:
@@ -172,17 +189,35 @@ class Workflow:
         self._clock = clock
         self._require_approval = require_approval
         self._levels = email_levels(settings)
-        # ServiceNow updates made since the last take_snow_updates(), so callers can log them per mail.
-        self._snow_updates: list[dict[str, Any]] = []
+        # What the workflow did since the last take_actions(), so callers can log and audit it per mail.
+        self._actions = WorkflowActions()
 
     def find_order(self, order_number: str) -> dict[str, Any] | None:
         """The ServiceNow order for an order number (None when there is none). Pass it to handle(order=...)."""
         return self._snow.find_order(order_number)
 
-    def take_snow_updates(self) -> list[dict[str, Any]]:
-        """Return the ServiceNow updates made since the last call (when, which record, which fields, the note)."""
-        updates, self._snow_updates = self._snow_updates, []
-        return updates
+    def take_actions(self) -> WorkflowActions:
+        """Return what the workflow did since the last call (emails sent, ServiceNow and SharePoint updates)."""
+        actions, self._actions = self._actions, WorkflowActions()
+        return actions
+
+    def _send(self, outbound: OutboundMail) -> None:
+        self._delivery.send(outbound)
+        self._actions.emails.append({"at": self._clock(), "mail": outbound})
+
+    def _sp_update(self, row: dict[str, Any], fields: dict[str, Any]) -> None:
+        self._sp.update_row(row["ID"], fields)
+        self._actions.sharepoint.append({"at": self._clock(), "row_id": row["ID"], "fields": dict(fields),
+                                         "created": False})
+
+    def _sp_row(self, order_number: str) -> dict[str, Any]:
+        """The order's tracking row; created (Title = order number) when it does not exist yet, as the flow does."""
+        row = self._sp.find_row(order_number)
+        if row is None:
+            row = self._sp.create_row(order_number)
+            self._actions.sharepoint.append({"at": self._clock(), "row_id": row["ID"],
+                                             "fields": {"Title": order_number}, "created": True})
+        return row
 
     def handle(
         self,
@@ -204,8 +239,12 @@ class Workflow:
         if order is None:
             order = self._snow.find_order(parsed.order_number)
         if order is None:
-            return self._fallout(raw, parsed.order_number, notify_fallout)
-        if parsed.route is Route.CUSTOMER_DELAY:
+            df_connection_notice = (
+                parsed.route is Route.CONNECTION_NOTICE
+                and raw.sender.strip().lower() not in (ORDER_SPECIALIST_SENDER, CARE_RESPONSE_SENDER)
+            )
+            return self._fallout(raw, parsed.order_number, notify_fallout, df_connection_notice)
+
             return self._customer_delay(parsed, order)
         if parsed.route is Route.DEMARCATION_INFO:
             return self._demarcation(parsed, order)
@@ -236,23 +275,37 @@ class Workflow:
         )
         return _ok()
 
-    def _fallout(self, raw: RawMail, order_number: str, notify: bool = True) -> Outcome:
+    def _fallout(self, raw: RawMail, order_number: str, notify: bool = True, df_connection_notice: bool = False) -> Outcome:
         """No ServiceNow order: alert the internal fallout recipients at once (no customer is involved,
-        so this alert does not wait for dashboard approval), then mark the mail ORDER_NOT_FOUND."""
+        so this alert does not wait for dashboard approval), then mark the mail ORDER_NOT_FOUND.
+        df_connection_notice=True uses the flow's DF Case Handler Connection Notice wording."""
         failed = _failed(FailureReason.ORDER_NOT_FOUND, f"No ServiceNow record for {order_number}")
         if not notify:
             return failed
         now = self._clock()
-        html = render(
-            FALLOUT_TEMPLATE,
-            {
-                "Final_Opportunity_ID": order_number,
-                "triggerOutputs()?['body/subject']": raw.subject,
-                "triggerOutputs()?['body/body']": raw.body_text or extract_text(raw.body_html),
-                "workflow()": raw.message_id,
-                "COPYRIGHTS": str(self._settings.copyright_year),
-            },
-        )
+        body = raw.body_text or extract_text(raw.body_html)
+        if df_connection_notice:
+            html = render(
+                DF_CONNECTION_NOTICE_FALLOUT_TEMPLATE,
+                {
+                    "DFCN_ON_Order_Number": order_number,
+                    "variables('EmailSubject')": raw.subject,
+                    "variables('EmailFrom')": raw.sender,
+                    "triggerOutputs()?['body/body']": body,
+                    "workflow()": raw.message_id,
+                },
+            )
+        else:
+            html = render(
+                FALLOUT_TEMPLATE,
+                {
+                    "Final_Opportunity_ID": order_number,
+                    "triggerOutputs()?['body/subject']": raw.subject,
+                    "triggerOutputs()?['body/body']": body,
+                    "workflow()": raw.message_id,
+                    "COPYRIGHTS": str(self._settings.copyright_year),
+                },
+            )
         outbound = OutboundMail(
             route=Route.SALESFORCE_FALLOUT.value,
             order_number=order_number,
@@ -265,7 +318,7 @@ class Workflow:
             source_message_id=raw.message_id,
         )
         try:
-            self._delivery.send(outbound)
+            self._send(outbound)
         except Exception as exc:  # noqa: BLE001 - any delivery failure is reported on the record
             return _failed(FailureReason.SEND_ERROR, f"Fallout mail not delivered: {exc}")
         return failed
@@ -296,7 +349,7 @@ class Workflow:
             },
         )
         try:
-            self._sp.update_row(row["ID"], {"DemarcInfo": True})
+            self._sp_update(row, {"DemarcInfo": True})
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"SharePoint update failed: {exc}")
         return _ok()
@@ -315,6 +368,9 @@ class Workflow:
         now = self._clock()
         external_ccd = route is Route.CUSTOMER_COMMIT_DATE and raw.subject.strip().lower().startswith(EXTERNAL_CCD_PREFIX)
         care_response = raw.sender.strip().lower() == CARE_RESPONSE_SENDER
+        subject_template = SUBJECTS[route]
+        if route is Route.CONNECTION_NOTICE and ORDER_SPECIALIST_SENDER not in raw.sender.strip().lower():
+            subject_template = CONNECTION_NOTICE_DF_SUBJECT
 
         # Revised (and other non-"[External] Customer Commit Date") commit-date mails only update ServiceNow:
         # no customer mail and no SharePoint flag. Same fields and note as the Power Automate flow's else branch.
@@ -329,7 +385,7 @@ class Workflow:
 
         flag, sent_on = FLAGS[route]
         # Flow: find the order's tracking row, or create it (Title = order number) when it does not exist yet.
-        row = self._sp.find_row(order_number) or self._sp.create_row(order_number)
+        row = self._sp_row(order_number)
         if _is_set(row.get(flag)):
             return Outcome(MailStatus.CANCELLED)
         higher = self._superseded_by(route, row)
@@ -368,7 +424,7 @@ class Workflow:
                     from_address=self._settings.from_address,
                     to=(),
                     bcc=bcc,
-                    subject=SUBJECTS[route].format(order=order_number),
+                    subject=subject_template.format(order=order_number),
                     html_body=html,
                     created_at=now,
                     source_message_id=raw.message_id,
@@ -383,7 +439,7 @@ class Workflow:
             from_address=self._settings.from_address,
             to=to,
             bcc=bcc,
-            subject=SUBJECTS[route].format(order=order_number),
+            subject=subject_template.format(order=order_number),
             html_body=html,
             created_at=now,
             source_message_id=raw.message_id,
@@ -391,7 +447,7 @@ class Workflow:
         if (self._require_approval or hold_for_review) and not approved:
             return Outcome(MailStatus.PENDING, checks=tuple(checks), draft=outbound)
         try:
-            self._delivery.send(outbound)
+            self._send(outbound)
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.SEND_ERROR, f"Mail not delivered: {exc}")
 
@@ -402,7 +458,7 @@ class Workflow:
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"Mail sent but ServiceNow update failed: {exc}")
         try:
-            self._sp.update_row(row["ID"], {flag: True, sent_on: now.isoformat()})
+            self._sp_update(row, {flag: True, sent_on: now.isoformat()})
         except Exception as exc:  # noqa: BLE001
             return _failed(FailureReason.STORE_ERROR, f"Mail sent but SharePoint flag not set: {exc}")
         # Keep the email that went out, so the dashboard shows it (also when it was sent automatically).
@@ -532,7 +588,7 @@ class Workflow:
         if ORDER_NOTES_FIELD in fields and WORK_NOTES_FIELD not in fields:
             fields = fields | {WORK_NOTES_FIELD: fields[ORDER_NOTES_FIELD]}
         self._snow.patch(order["sys_id"], fields)
-        self._snow_updates.append({
+        self._actions.servicenow.append({
             "at": self._clock(),
             "sys_id": order["sys_id"],
             "fields": dict(fields),
