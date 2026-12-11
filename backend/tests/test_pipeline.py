@@ -834,3 +834,23 @@ def test_sent_emails_for_an_order_include_those_sent_from_other_lumen_emails(pip
         assert [(e["message_id"], e["route"]) for e in sent] == [
             ("ip-0902", "IP_CONFIG"), ("ccd-0902", "CUSTOMER_COMMIT_DATE")]
     assert [e["message_id"] for e in repository.list_order_sent_emails("ip-0902", None)] == ["ip-0902"]
+
+
+def test_customer_delay_only_updates_servicenow_like_the_flow(pipeline_parts, store):
+    # Power Automate (UPDATE_CUSTOMER_DELAY_in_SNOW): u_s_rcrd_proc_status = 1, the customer order status and an
+    # order note. No customer email and no SharePoint flag.
+    catalog, workflow, repository, _ = pipeline_parts
+    sample = next(s for s in catalog if s.family == "connection_notice")
+    raw = RawMail("delay-1", f"Customer Delay for {sample.order}", "orderspecialist@lutest.com", datetime(2026, 11, 23, 9, 0),
+                  DIA_MAILBOX, body_text=sample.text, body_html=sample.html)
+    Pipeline(StubSource([raw]), workflow, repository).run()
+
+    assert repository.get_mail("delay-1").status is MailStatus.SENT
+    order = next(r for r in store.collection("servicenow") if r.get("u_opportunityid") == sample.order)
+    assert order["u_s_rcrd_proc_status"] == "1"
+    assert order["u_s_customer_order_status"] == "Completed - Customer Delay"
+    assert order["u_m_order_notes"].startswith("Order received Connection Notice with Customer Delay on ")
+    assert order["u_work_notes"] == order["u_m_order_notes"]
+    assert repository.list_sent_emails("delay-1") == []
+    flags = next((r for r in store.collection("sharepoint") if r.get("Title") == sample.order), {})
+    assert not flags.get("ConnNoticeEmail")

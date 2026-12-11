@@ -244,7 +244,7 @@ class Workflow:
                 and raw.sender.strip().lower() not in (ORDER_SPECIALIST_SENDER, CARE_RESPONSE_SENDER)
             )
             return self._fallout(raw, parsed.order_number, notify_fallout, df_connection_notice)
-
+        if parsed.route is Route.CUSTOMER_DELAY:
             return self._customer_delay(parsed, order)
         if parsed.route is Route.DEMARCATION_INFO:
             return self._demarcation(parsed, order)
@@ -328,6 +328,7 @@ class Workflow:
         self._patch(
             order,
             {
+                "u_s_rcrd_proc_status": "1",
                 "u_s_customer_order_status": "Completed - Customer Delay",
                 "u_m_order_notes": f"Order received Connection Notice with Customer Delay on {format_for_display(now)}",
             },
