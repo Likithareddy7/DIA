@@ -1,4 +1,4 @@
-# DIA POC configuration. Relative paths are resolved from the project root.
+# DIA POC configuration. Relative paths are resolved from the backend folder (where this config folder is).
 
 app:
   database_path: data/dia.db
@@ -59,9 +59,11 @@ integrations:
 # Check the set-up with:  python -m dia ai-check
 ai:
   enabled: true
-  provider: anthropic         # anthropic | gemini | ollama | openai_compatible
+  provider: anthropic         # anthropic | gemini | vertex | ollama | openai_compatible
   model: claude-opus-5-5      # anthropic: claude-opus-5-5. gemini: e.g. gemini-2.5-flash. ollama: e.g. qwen2.5:3b
   # anthropic: the key comes from ANTHROPIC_API_KEY in the .env file.
+  # vertex: Gemini on Vertex AI with Google credentials, no key (Cloud Run service account). On Cloud Run
+  #   DIA_AI_PROVIDER=vertex and DIA_AI_MODEL override provider and model (see gcp/README.md).
   # gemini: the key comes from GEMINI_API_KEY in the .env file, never from this file. base_url is chosen from
   #   the key (Vertex AI express keys "AQ." or AI Studio keys "AIza"); set it only to override.
   # ollama: base_url: http://127.0.0.1:11434   openai_compatible: a URL ending in /v1, key from DIA_AI_API_KEY

@@ -1,7 +1,10 @@
 // Thin client for the DIA backend. Vite proxies /api to http://127.0.0.1:8000 in development.
+// VITE_API_BASE_URL (set when building) points the dashboard at a backend on another address, for example
+// https://<domain>/be. Empty (the default) keeps the calls on the dashboard's own address (/api/...).
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
 async function request(path, init) {
-  const response = await fetch(path, {
+  const response = await fetch(API_BASE + path, {
     ...init,
     headers: init?.body ? { "Content-Type": "application/json", ...init?.headers } : init?.headers,
   });

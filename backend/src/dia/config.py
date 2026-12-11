@@ -11,7 +11,8 @@ import yaml
 
 from dia.env import load_env_file
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# The backend folder (backend/src/dia/config.py -> backend). config/, data/ and .env live here.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "dia_config.yaml"
 CONFIG_ENV_VAR = "DIA_CONFIG"
 
@@ -42,7 +43,7 @@ class IntegrationSettings:
 class AiSettings:
     # AI scan for values the label rules miss (see processing/ai_extract.py). Off when enabled is false.
     enabled: bool = False
-    provider: str = "ollama"  # "gemini", "ollama" or "openai_compatible"
+    provider: str = "ollama"  # "anthropic", "gemini", "vertex", "ollama" or "openai_compatible"
     base_url: str = "http://127.0.0.1:11434"
     model: str = "qwen2.5:3b"
     timeout_seconds: float = 60.0
@@ -91,7 +92,11 @@ def _parse(raw: dict[str, Any]) -> Settings:
     maildev = raw["maildev"]
     notifications = raw["notifications"]
     integrations = raw["integrations"]
-    ai = raw.get("ai") or {}
+    ai = dict(raw.get("ai") or {})
+    # Deployments (Cloud Run) choose the AI model without a config edit: DIA_AI_PROVIDER and DIA_AI_MODEL win.
+    for key, env_var in (("provider", "DIA_AI_PROVIDER"), ("model", "DIA_AI_MODEL")):
+        if os.environ.get(env_var, "").strip():
+            ai[key] = os.environ[env_var].strip()
     review = raw.get("review") or {}
     return Settings(
         database_path=_resolve(app["database_path"]),
@@ -122,7 +127,7 @@ def _parse(raw: dict[str, Any]) -> Settings:
         ai=AiSettings(
             enabled=bool(ai.get("enabled", False)),
             provider=str(ai.get("provider", "ollama")),
-            base_url=str(ai.get("base_url") or ("" if ai.get("provider") in ("gemini", "anthropic") else AiSettings.base_url)),
+            base_url=str(ai.get("base_url") or ("" if ai.get("provider") in ("gemini", "anthropic", "vertex") else AiSettings.base_url)),
             model=str(ai.get("model", AiSettings.model)),
             timeout_seconds=float(ai.get("timeout_seconds", 60)),
             max_email_chars=int(ai.get("max_email_chars", 6000)),

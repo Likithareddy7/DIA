@@ -1,0 +1,25 @@
+# Filled in by the nginx image at start: ${PORT} (Cloud Run sets it) and ${BACKEND_URL}
+# (the backend's Cloud Run URL, without a trailing slash, e.g. https://dia-backend-abc123-uc.a.run.app).
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Dashboard API calls go to the backend. The path is passed on unchanged (/api/...).
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+        proxy_ssl_server_name on;
+        proxy_read_timeout 300s;
+    }
+
+    # Built files (names contain a content hash, so they can be cached for long).
+    location /assets/ {
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+    }
+
+    # Single-page app: any other path loads index.html.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
