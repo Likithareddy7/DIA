@@ -17,7 +17,7 @@ MailDev (open-source SMTP + REST mailbox)
   |        -> workflow.py (branch per sender / subject, like the flow)     |
   |        -> integrations (ServiceNow, SharePoint: mock JSON store)       |
   |        -> delivery.py (Outbox JSON / SMTP; same interface)             |
-  |        -> storage.py (SQLite)  ->  api.py (FastAPI)                     |
+  |        -> storage.py (PostgreSQL) ->  api.py (FastAPI)                  |
   +---------------------------------------------------------------------+---+
                                                                         |  /api  (Vite proxy)
                                                                         v
@@ -97,6 +97,33 @@ Live mode is tested with a fake local REST server (`tests\test_live_sharepoint.p
 
 Until these values are set, both integrations keep running on the mock JSON store in `data\`.
 
+### 5. PostgreSQL (the database)
+
+DIA stores everything in PostgreSQL: the Lumen emails, their history (the Audit Log), the Brightspeed emails sent, and the email audit trail. Install PostgreSQL 15 or newer and create DIA's login and two databases once (`dia` for the app, `dia_test` for the tests):
+
+```sql
+-- run as a Postgres superuser, e.g.  psql -d postgres
+CREATE ROLE dia LOGIN PASSWORD 'dia';
+CREATE DATABASE dia OWNER dia;
+CREATE DATABASE dia_test OWNER dia;
+```
+
+- The connection is `app.database_url` in `config\dia_config.yaml` (`postgresql://dia:dia@localhost:5432/dia`). For another server or password, set `DIA_DATABASE_URL` in `.env` instead of editing the file.
+- DIA creates its tables on start. Tests use `dia_test` (`DIA_TEST_DATABASE_URL` overrides it), each test in its own throwaway schema.
+- `python -m dia reset-demo` saves every table to `data\backups\before-reset-<time>\database.json` before clearing them.
+
+Tables:
+
+| Table | Holds |
+|---|---|
+| `mails` | Each Lumen email received (sender, subject, time, full text and HTML), its template and status |
+| `events` | The history of each email: received, AI scan, held, approved, email sent, ServiceNow updated, SharePoint tracker updated, notes |
+| `sent_emails` | Every Brightspeed email and fallout alert sent (recipients, subject, HTML) |
+| `email_audit` | One row each time DIA acted on a Lumen email: the Lumen email, the Brightspeed email, the ServiceNow order notes, work notes and every field changed, and the SharePoint tracker flag and sent-on value. Rows are never changed. Read it with `GET /api/email-audit?order_number=...` |
+| `comparisons` | Lumen email value vs ServiceNow value, per field |
+| `mail_reviews` | Values read from the Lumen email and the prepared Brightspeed email (JSON), for review and retry |
+| `runs` | Each fetch from the mailbox |
+
 ## Backend: step by step
 
 Run these from the `backend` folder.
@@ -117,7 +144,7 @@ python -m dia serve
 | `python -m pytest` | Runs `tests\test_pipeline.py`. It runs all 28 samples through the real pipeline and checks each outcome, the rerun skip, and the routing cases. |
 | `python -m dia send-samples` | Sends sample mails for enabled templates through MailDev SMTP to `dia-inbox@dia.local`; includes the attached-style Lumen Order Confirmation sample when that route is enabled. Needs MailDev running. |
 | `python -m dia send-html` | Sends each top-level `.html` file in `data\mail_queue` to the MailDev DIA inbox. The filename (without `.html`) is the subject; successfully sent files move to `data\mail_queue\sent` to prevent sending them again. |
-| `python -m dia run --reset` | Clears the SQLite DB and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, and automatically sends eligible outbound mail. |
+| `python -m dia run --reset` | Clears DIA's PostgreSQL tables and the mock ServiceNow/SharePoint store, reads the mailbox through MailDev REST, and automatically sends eligible outbound mail. |
 | `python -m dia run --reset --auto-send` | Legacy alias; eligible mail is already sent automatically by default. The sample result is `SENT 21, FAILED 7`. |
 | `python -m dia serve` | Starts the REST API on `http://127.0.0.1:8000` (docs at `/docs`). The dashboard reads from it. |
 

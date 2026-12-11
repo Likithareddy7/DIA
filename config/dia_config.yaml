@@ -1,7 +1,10 @@
 # DIA POC configuration. Relative paths are resolved from the project root.
 
 app:
-  database_path: data/dia.db
+  # PostgreSQL database (all mails, history, sent emails and the email audit trail).
+  # DIA_DATABASE_URL in .env or the shell overrides this, e.g. for a server with a password.
+  # Set-up on a new machine: see "PostgreSQL" in the README.
+  database_url: postgresql://dia:dia@localhost:5432/dia
   outbox_dir: data/outbox
   html_mail_dir: data/mail_queue
   # Demo: once data/mail_queue is empty, each Run now queues a new round of Lumen emails (one per enabled

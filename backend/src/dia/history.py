@@ -7,6 +7,7 @@ disappear from the counts, so every processing attempt also writes one event tha
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from dia.domain import FailureReason, MailRecord, MailStatus
 from dia.storage import MailRepository
@@ -43,13 +44,100 @@ SYSTEM_SENT = "System has sent and updated"
 SERVICENOW_UPDATED = "SERVICENOW_UPDATED"
 
 
-def record_snow_updates(
-    repository: MailRepository, message_id: str, updates: list[dict], order_number: str | None = None
+SHAREPOINT_UPDATED = "SHAREPOINT_UPDATED"
+
+# Who started the run that acted on a mail (email_audit.triggered_by).
+TRIGGER_AUTOMATIC = "Automatic"
+TRIGGER_APPROVED = "Approved on Dashboard"
+TRIGGER_RETRY = "Retried from Dashboard"
+TRIGGER_EDITED = "Values Entered on Dashboard"
+
+# ServiceNow columns DIA writes notes to (the same names as in workflow.py; imported there from here would
+# create an import cycle, so they are repeated).
+ORDER_NOTES_COLUMN = "u_m_order_notes"
+WORK_NOTES_COLUMN = "u_work_notes"
+
+
+def record_actions(
+    repository: MailRepository,
+    record: MailRecord,
+    actions: Any,
+    order_number: str | None,
+    triggered_by: str,
+    at: datetime | None = None,
 ) -> None:
-    """One history event per ServiceNow update DIA made: the order note it wrote, or the fields it changed."""
-    for update in updates:
+    """Log what one workflow run did for a mail: one history event per ServiceNow and SharePoint update, and
+    one email audit row (Lumen email, Brightspeed email, notes, SharePoint tracker) when it did anything.
+
+    actions is a workflow.WorkflowActions. Call it after the mail's new status is saved."""
+    for update in actions.servicenow:
         detail = update.get("note") or "Updated " + ", ".join(sorted(update.get("fields", {})))
-        repository.add_event(message_id, update["at"], SERVICENOW_UPDATED, None, detail, order_number)
+        repository.add_event(record.message_id, update["at"], SERVICENOW_UPDATED, None, detail, order_number)
+    for update in actions.sharepoint:
+        if update.get("created"):
+            detail = f"Tracker row {update['row_id']} created for the order"
+        else:
+            detail = "Set " + ", ".join(f"{key} = {value}" for key, value in update["fields"].items())
+        repository.add_event(record.message_id, update["at"], SHAREPOINT_UPDATED, None, detail, order_number)
+    if actions:
+        repository.save_audit(audit_entry(record, actions, order_number, triggered_by, at or datetime.now()))
+
+
+def audit_entry(
+    record: MailRecord, actions: Any, order_number: str | None, triggered_by: str, at: datetime
+) -> dict[str, Any]:
+    """The email_audit row for one workflow run (see storage.SCHEMA)."""
+    entry: dict[str, Any] = {
+        "recorded_at": at,
+        "message_id": record.message_id,
+        "order_number": order_number,
+        "template": record.category,
+        "outcome": record.status.value,
+        "outcome_detail": record.failure_detail,
+        "triggered_by": triggered_by,
+        "lumen_sender": record.sender,
+        "lumen_subject": record.subject,
+        "lumen_received_at": record.received_at,
+        "lumen_text": record.body_text,
+        "lumen_html": record.body_html,
+    }
+    if actions.emails:
+        sent = actions.emails[-1]
+        mail = sent["mail"]
+        entry.update(
+            email_route=mail.route,
+            email_from=mail.from_address,
+            email_to=list(mail.to),
+            email_bcc=list(mail.bcc),
+            email_subject=mail.subject,
+            email_html=mail.html_body,
+            email_sent_at=sent["at"],
+        )
+    if actions.servicenow:
+        fields: dict[str, Any] = {}
+        for update in actions.servicenow:
+            fields.update(update["fields"])
+        entry.update(
+            servicenow_sys_id=actions.servicenow[-1]["sys_id"],
+            servicenow_order_notes=fields.get(ORDER_NOTES_COLUMN),
+            servicenow_work_notes=fields.get(WORK_NOTES_COLUMN),
+            servicenow_fields=fields,
+            servicenow_updated_at=actions.servicenow[-1]["at"],
+        )
+    if actions.sharepoint:
+        fields = {}
+        for update in actions.sharepoint:
+            fields.update(update["fields"])
+        flag = next((key for key, value in fields.items() if value is True), None)
+        sent_on = next((str(value) for key, value in fields.items() if key.endswith("SentOn")), None)
+        entry.update(
+            sharepoint_row_id=str(actions.sharepoint[-1]["row_id"]),
+            sharepoint_flag=flag,
+            sharepoint_sent_on=sent_on,
+            sharepoint_fields=fields,
+            sharepoint_updated_at=actions.sharepoint[-1]["at"],
+        )
+    return entry
 
 
 def record_outcome(
