@@ -49,6 +49,10 @@ own address.
 3. Let reviewers in: in the Cloud Console open Cloud Run → `dia-frontend` → Security, turn on Identity-Aware Proxy,
    and give the reviewers' group the "IAP-secured Web App User" role. Nobody else can open the dashboard.
 
+If the backend is not behind this nginx (for example DevOps puts it on `https://<domain>/be`), build with
+`--build-arg VITE_API_BASE_URL=https://<domain>/be` (or set `VITE_API_BASE_URL` for `npm run build`), and set
+`DIA_FRONTEND_ORIGIN` on the backend to the dashboard's address.
+
 The service sends all its outgoing traffic through the VPC network (`--vpc-egress=all-traffic`), because the backend
 only accepts internal traffic. Settings in `gcp/cloudbuild.yaml`: `_REGION`, `_BACKEND_URL`, `_NETWORK`, `_SUBNET`.
 These files have not been deployed to a Google Cloud project yet; try them on a test project first.

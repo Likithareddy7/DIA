@@ -16,6 +16,50 @@ is unchanged.
 | Human review | Cloud Run UI | The dashboard (`dia-frontend`); only people you allow can open it |
 | Build | Cloud Build, Artifact Registry | `cloudbuild.yaml` runs the tests, builds the image and deploys it |
 
+## How one run works (the workflow)
+
+1. **Cloud Scheduler** starts the workflow `dia-run` every minute.
+2. **Google Workflows** calls the backend: `POST /api/pipeline/run`. If the backend is busy or down it retries
+   (up to 3 times, waiting 10 s, 20 s, 40 s). Running twice is safe: DIA skips mails it already stored.
+3. **Backend (Cloud Run)** runs the same DIA steps as the dashboard's Run now:
+   1. Fetch the new Lumen emails and skip duplicates.
+   2. Find the template (category) and read the order values (rules first).
+   3. **Vertex AI Gemini** only for values the rules could not find; the result is checked again by code.
+   4. Check the order in **ServiceNow** and the tracker in **SharePoint** (credentials from **Secret Manager**).
+   5. Build the Brightspeed email. Clean matches are sent; anything unclear goes to **Pending review**, and
+      orders not found go to **Fallouts**.
+4. **Dashboard (Cloud Run UI)**: reviewers approve, fix, retry or close the emails that need a person.
+5. **Cloud Logging / Monitoring** keep the logs (counts and statuses, no order data) and the metrics.
+
+## Values to fill in (placeholders)
+
+Nothing in these files is tied to a real project. Replace the placeholders when the DIA project exists:
+
+| Placeholder | What it is | Where it is used |
+|---|---|---|
+| `<GCP_PROJECT_ID>` / `PROJECT_ID` | DIA's own Google Cloud project | `setup.sh`, `gcloud builds submit`, `GOOGLE_CLOUD_PROJECT` |
+| `<REGION>` | Region for Cloud Run, Workflows, Scheduler, Artifact Registry and Vertex AI (default `us-central1`) | `REGION` in `setup.sh`, `_REGION` in `cloudbuild.yaml` |
+| `<BACKEND_URL>` | The backend's address after deploy | Frontend `_BACKEND_URL`, Workflows `DIA_BACKEND_URL` (set by `setup.sh trigger`) |
+| `<https://DASHBOARD_DOMAIN>` | The dashboard's address, if it calls the backend directly | Backend `DIA_FRONTEND_ORIGIN`, frontend `VITE_API_BASE_URL` |
+| `<NETWORK>` / `<SUBNET>` | VPC network the dashboard uses to reach the internal backend (default `default`) | Frontend `_NETWORK`, `_SUBNET`; `SUBNET` in `setup.sh` |
+| Secret values | ServiceNow user and password, SharePoint token | Secrets `dia-snow-user`, `dia-snow-password`, `dia-sp-access-token` |
+| Reviewers' group | Who may open the dashboard | IAP on `dia-frontend` |
+
+## Settings the backend reads (any platform)
+
+The DevOps team may deploy DIA differently (for example GKE instead of Cloud Run). The backend only needs:
+
+| Setting | Value |
+|---|---|
+| Port | `PORT` (default 8080); the start command is `python -m dia serve --host 0.0.0.0 --port $PORT` |
+| Health check | `GET /api/health` returns `{"status": "ok"}` |
+| Run endpoint | `POST /api/pipeline/run` (called every minute by the scheduler) |
+| Vertex AI | `DIA_AI_PROVIDER=vertex`, `DIA_AI_MODEL`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`; the service account needs the Vertex AI User role |
+| Secrets | `DIA_SNOW_USER`, `DIA_SNOW_PASSWORD`, `SP_ACCESS_TOKEN` as environment variables |
+| Dashboard address | `DIA_FRONTEND_ORIGIN` when the dashboard is on another address |
+| Logs | `DIA_LOG_FORMAT=json` (automatic on Cloud Run) |
+| Request timeout | At least 300 seconds for the run endpoint |
+
 Who can reach what:
 
 - `dia-backend` accepts only internal traffic (`--ingress=internal`): the frontend through the VPC network,

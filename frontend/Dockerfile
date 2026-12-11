@@ -5,6 +5,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# Optional: the backend's address when it is not behind this nginx (e.g. https://<domain>/be).
+# Empty: the dashboard calls /api on its own address and nginx forwards it to BACKEND_URL.
+ARG VITE_API_BASE_URL=""
 RUN npm run build
 
 FROM nginx:1.27-alpine

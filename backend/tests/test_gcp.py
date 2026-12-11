@@ -139,3 +139,28 @@ def test_config_env_and_data_live_in_the_backend_folder():
 @pytest.mark.parametrize("path", ["gcp/workflow.yaml", "gcp/cloudbuild.yaml"])
 def test_gcp_files_are_valid_yaml(path):
     assert yaml.safe_load((BACKEND / path).read_text(encoding="utf-8"))
+
+
+def test_deployed_dashboard_address_may_call_the_api(monkeypatch):
+    from dia.api import DASHBOARD_ORIGINS, dashboard_origins
+
+    monkeypatch.delenv("DIA_FRONTEND_ORIGIN", raising=False)
+    assert dashboard_origins() == DASHBOARD_ORIGINS
+    monkeypatch.setenv("DIA_FRONTEND_ORIGIN", "https://dia.example.test/, https://review.example.test")
+    assert dashboard_origins()[-2:] == ["https://dia.example.test", "https://review.example.test"]
+
+
+def test_cors_allows_only_known_dashboard_addresses(monkeypatch, tmp_path):
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from dia.api import create_app
+
+    monkeypatch.setenv("DIA_FRONTEND_ORIGIN", "https://dia.example.test")
+    settings = replace(load_settings(), database_path=tmp_path / "dia.db")
+    client = TestClient(create_app(settings))
+    allowed = client.get("/api/health", headers={"Origin": "https://dia.example.test"})
+    other = client.get("/api/health", headers={"Origin": "https://elsewhere.example.test"})
+    assert allowed.headers.get("access-control-allow-origin") == "https://dia.example.test"
+    assert "access-control-allow-origin" not in other.headers

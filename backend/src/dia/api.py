@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import time
 from datetime import date, datetime, timedelta
@@ -37,6 +38,14 @@ from dia.storage import MailRepository
 
 DAY_PATTERN = r"^\d{4}-\d{2}-\d{2}$"
 DASHBOARD_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+
+def dashboard_origins() -> list[str]:
+    """Addresses the dashboard may call the API from: the local Vite server, plus the deployed dashboard's
+    address(es) in DIA_FRONTEND_ORIGIN (comma-separated, e.g. https://dia.example.com). Only needed when the
+    dashboard calls the backend on another address; through the nginx /api proxy it is the same address."""
+    extra = [o.strip().rstrip("/") for o in os.environ.get("DIA_FRONTEND_ORIGIN", "").split(",") if o.strip()]
+    return DASHBOARD_ORIGINS + extra
 
 
 def _today() -> str:
@@ -126,7 +135,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     repository = MailRepository(settings.database_path)
     enabled = enabled_routes(settings)  # None = every template
     app = FastAPI(title="DIA dashboard API", version="0.2.0")
-    app.add_middleware(CORSMiddleware, allow_origins=DASHBOARD_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+    app.add_middleware(CORSMiddleware, allow_origins=dashboard_origins(), allow_methods=["*"], allow_headers=["*"])
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
